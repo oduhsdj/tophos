@@ -19,7 +19,7 @@ jobs:
   build:
     name: Arch ISO derle
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
 
     steps:
       - name: Depoyu al
@@ -44,7 +44,9 @@ jobs:
             archlinux:latest \
             bash -lc '
               set -Eeuo pipefail
-              pacman -Syu --noconfirm --needed archiso
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman -Syu --noconfirm --needed archlinux-keyring archiso
               chmod +x build.sh scripts/*.sh iso/airootfs/root/customize_airootfs.sh
               ./build.sh
             '
