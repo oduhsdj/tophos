@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# TophOS — ilk oturumda bekleyen masaüstü kurulumunu görünür bir terminalde çalıştırır.
+set -Eeuo pipefail
+
+CHOICE=${1:-}
+USER_NAME=${2:-}
+[ -n "$CHOICE" ] && [ -n "$USER_NAME" ] || exit 1
+
+clear
+cat <<EOF
+╭──────────────────────────────────────────────────────────────╮
+│  TophOS — Masaüstü Kurulumu                                  │
+╰──────────────────────────────────────────────────────────────╯
+
+Seçilen masaüstü: $CHOICE
+Kullanıcı       : $USER_NAME
+
+Bu işlem internetten paket indirip derleyebilir.
+Süre: bağlantı hızına göre 5–30 dakika.
+
+LÜTFEN BU PENCEREYİ KAPATMAYIN.
+EOF
+
+set +e
+sudo -n /usr/local/bin/tophos-deploy-shell "$CHOICE" "$USER_NAME"
+rc=$?
+set -e
+
+echo
+if [ "$rc" -eq 0 ]; then
+    echo "✔ Masaüstü kurulumu tamamlandı."
+    echo
+    echo "Yeni masaüstünü kullanmak için oturumu kapatıp yeniden aç."
+else
+    echo "✖ Masaüstü kurulumu tamamlanamadı (kod: $rc)."
+    echo
+    echo "İnternet bağlantını kontrol ettikten sonra bu komutu çalıştırabilirsin:"
+    echo "  sudo tophos-deploy-shell $CHOICE $USER_NAME"
+    echo
+    echo "Ya da bir sonraki oturum açılışında otomatik olarak yeniden denenecek."
+fi
+echo
+read -r -p "Pencereyi kapatmak için Enter'a bas..." _ || true

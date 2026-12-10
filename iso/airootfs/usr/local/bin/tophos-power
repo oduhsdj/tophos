@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# TophOS — güç / oturum menüsü
+set -Eeuo pipefail
+
+MENU=$(printf '%s\n' \
+    "  Kilitle" \
+    "  Çıkış yap" \
+    "  Askıya al" \
+    "  Yeniden başlat" \
+    "  Kapat" | wofi --dmenu -p "TophOS" -i || true)
+
+[ -n "${MENU:-}" ] || exit 0
+case "$MENU" in
+    *Kilitle)        hyprlock ;;
+    *"Çıkış yap")    hyprctl dispatch exit ;;
+    *"Askıya al")    systemctl suspend ;;
+    *"Yeniden başlat") systemctl reboot ;;
+    *Kapat)          systemctl poweroff ;;
+esac

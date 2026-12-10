@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# TophOS — çevrimdışı kurulumda bekleyen masaüstünü ilk oturumda kurar.
+set -Eeuo pipefail
+
+[ -f /etc/tophos/pending-desktop ] || exit 0
+[ -f /var/lib/tophos/shell-ready ] && exit 0
+
+CHOICE=$(head -n1 /etc/tophos/pending-desktop)
+USER_NAME=$(head -n1 /etc/tophos/desktop-user 2>/dev/null || true)
+[ -n "$CHOICE" ] && [ -n "$USER_NAME" ] || exit 0
+
+# Aynı anda iki kez başlamasın
+[ -f /tmp/tophos-pending.started ] && exit 0
+touch /tmp/tophos-pending.started
+
+sleep 2
+command -v foot >/dev/null || exit 0
+exec foot --app-id=tophos-setup --title="TophOS — Masaüstü Kurulumu" \
+    -e /usr/local/bin/tophos-pending-run "$CHOICE" "$USER_NAME"

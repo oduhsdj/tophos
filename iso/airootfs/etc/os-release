@@ -1,0 +1,10 @@
+NAME="TophOS"
+PRETTY_NAME="TophOS"
+ID=tophos
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;198;242;107"
+HOME_URL="https://github.com/tophos-os"
+SUPPORT_URL="https://github.com/tophos-os"
+BUG_REPORT_URL="https://github.com/tophos-os/tophos/issues"
+LOGO=tophos

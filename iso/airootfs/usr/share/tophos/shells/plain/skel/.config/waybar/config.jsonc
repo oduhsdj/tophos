@@ -1,0 +1,92 @@
+{
+    "layer": "top",
+    "position": "top",
+    "height": 38,
+    "spacing": 6,
+    "margin-top": 8,
+    "margin-left": 12,
+    "margin-right": 12,
+    "modules-left": ["custom/tophos", "hyprland/workspaces", "hyprland/window"],
+    "modules-center": ["clock"],
+    "modules-right": ["tray", "pulseaudio", "network", "cpu", "memory", "battery", "custom/power"],
+
+    "custom/tophos": {
+        "format": "  TophOS",
+        "tooltip": "Arch tabanlı · Hyprland",
+        "on-click": "wofi --show drun"
+    },
+    "hyprland/workspaces": {
+        "format": "{name}",
+        "on-click": "activate",
+        "all-outputs": true,
+        "sort-by-name": true
+    },
+    "hyprland/window": {
+        "format": "{title}",
+        "max-length": 55,
+        "separate-outputs": true
+    },
+    "clock": {
+        "format": "{:%H:%M}  ·  {:%d %b %a}",
+        "tooltip-format": "<tt><small>{calendar}</small></tt>",
+        "calendar": {
+            "mode": "month",
+            "mode-mon-col": 3,
+            "weeks-pos": "right",
+            "on-scroll": 1,
+            "format": {
+                "months": "<span color='#c6f26b'><b>{}</b></span>",
+                "days": "<span color='#e6ebe8'>{}</span>",
+                "weeks": "<span color='#9aa8a2'>W{}</span>",
+                "today": "<span color='#0e1110' background='#c6f26b'><b>{}</b></span>"
+            }
+        },
+        "actions": {
+            "on-click-right": "mode"
+        }
+    },
+    "tray": {
+        "icon-size": 18,
+        "spacing": 8
+    },
+    "pulseaudio": {
+        "format": "{icon} {volume}%",
+        "format-muted": "󰝟 sessiz",
+        "format-icons": { "default": ["󰕿", "󰖀", "󰕾"] },
+        "on-click": "pavucontrol",
+        "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+        "scroll-step": 5
+    },
+    "network": {
+        "format-wifi": "{icon} {essid}",
+        "format-ethernet": "󰈀 {ipaddr}",
+        "format-disconnected": "󰤭 bağlantı yok",
+        "format-icons": ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"],
+        "tooltip-format": "{ifname}\n{ipaddr}/{cidr}\n{essid}",
+        "on-click": "nm-connection-editor"
+    },
+    "cpu": {
+        "format": "󰻠 {usage}%",
+        "interval": 3
+    },
+    "memory": {
+        "format": "󰍛 {percentage}%",
+        "tooltip-format": "{used} / {total} GiB",
+        "interval": 5
+    },
+    "battery": {
+        "bat": "BAT*",
+        "interval": 30,
+        "format": "{icon} {capacity}%",
+        "format-charging": "󰂄 {capacity}%",
+        "format-plugged": "󰚥 {capacity}%",
+        "format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
+        "states": { "warning": 25, "critical": 10 },
+        "tooltip-format": "{timeTo} · {capacity}%"
+    },
+    "custom/power": {
+        "format": "⏻",
+        "tooltip": "Güç menüsü",
+        "on-click": "tophos-power"
+    }
+}

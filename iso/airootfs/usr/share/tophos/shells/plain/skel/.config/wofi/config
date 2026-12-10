@@ -1,0 +1,14 @@
+show=drun
+prompt=TophOS
+width=620
+height=420
+location=center
+layer=overlay
+allow_markup=true
+no_actions=true
+halign=fill
+orientation=vertical
+content_halign=fill
+image_size=28
+columns=1
+insensitive=false

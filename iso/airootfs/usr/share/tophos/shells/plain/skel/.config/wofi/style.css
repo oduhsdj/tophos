@@ -1,0 +1,61 @@
+/* TophOS — wofi teması */
+
+window {
+    margin: 0px;
+    border: 1px solid rgba(198, 242, 107, 0.25);
+    border-radius: 16px;
+    background-color: rgba(16, 21, 18, 0.96);
+    font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+    font-size: 14px;
+}
+
+#input {
+    margin: 12px 12px 6px 12px;
+    padding: 10px 14px;
+    border: 1px solid rgba(198, 242, 107, 0.22);
+    border-radius: 10px;
+    color: #e6ebe8;
+    background-color: rgba(30, 38, 34, 0.9);
+}
+
+#input:focus {
+    border-color: #c6f26b;
+}
+
+#inner-box {
+    margin: 6px 12px 12px 12px;
+    background-color: transparent;
+}
+
+#outer-box {
+    margin: 0;
+    background-color: transparent;
+}
+
+#scroll {
+    margin: 0;
+}
+
+#text {
+    margin: 4px;
+    color: #cfd8d3;
+}
+
+#entry {
+    padding: 6px 8px;
+    border-radius: 10px;
+}
+
+#entry:selected {
+    background-color: rgba(198, 242, 107, 0.16);
+    outline: none;
+}
+
+#entry:selected #text {
+    color: #c6f26b;
+    font-weight: 600;
+}
+
+#img {
+    margin-right: 10px;
+}

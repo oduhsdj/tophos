@@ -1,0 +1,2 @@
+# TophOS — wheel grubu sudo
+%wheel ALL=(ALL:ALL) ALL

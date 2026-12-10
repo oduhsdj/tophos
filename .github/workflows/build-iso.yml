@@ -1,0 +1,114 @@
+name: Build TophOS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Arch ISO derle
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: Disk alanı aç
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL || true
+          sudo docker system prune -af --volumes || true
+          df -h /
+
+      - name: Arch konteynerinde ISO derle
+        run: |
+          docker run --rm --privileged \
+            -v "${{ github.workspace }}:/build" \
+            -w /build \
+            archlinux:latest \
+            bash -lc '
+              set -Eeuo pipefail
+              pacman -Syu --noconfirm --needed archiso
+              chmod +x build.sh scripts/*.sh iso/airootfs/root/customize_airootfs.sh
+              ./build.sh
+            '
+          echo "==> Derleme çıktıları:"
+          ls -lh out
+
+      - name: ISO'yu artifact için parçala
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          rm -rf artifact
+          mkdir -p artifact
+
+          found=0
+          for iso in out/*.iso; do
+            found=1
+            name=$(basename "$iso")
+            size=$(stat -c%s "$iso")
+            if [ "$size" -gt 1900000000 ]; then
+              split -b 1500M -d -a 2 "$iso" "artifact/${name}.part-"
+            else
+              cp "$iso" artifact/
+            fi
+          done
+
+          if [ "$found" -eq 0 ]; then
+            echo "HATA: out/ içinde ISO bulunamadı." >&2
+            exit 1
+          fi
+
+          cp out/*.sha256 artifact/ 2>/dev/null || true
+
+          cat > artifact/BIRLESTIR.txt <<'EOF'
+          TophOS ISO parçalarını birleştirme
+          ==================================
+
+          Artifact içinde "*.iso.part-00", "*.iso.part-01", ... dosyaları varsa
+          ISO parçalara bölünmüştür. Önce tüm parçaları indir, aynı klasöre koy,
+          sonra birleştir:
+
+          Linux / macOS / WSL:
+            cat tophos-*.iso.part-* > tophos.iso
+
+          Windows (cmd.exe):
+            copy /b tophos-YYYY.MM.DD-x86_64.iso.part-00+tophos-YYYY.MM.DD-x86_64.iso.part-01 tophos.iso
+            (üç veya daha fazla parça varsa + ile devam et)
+
+          Windows (PowerShell):
+            $parts = (Get-ChildItem *.iso.part-* | Sort-Object Name | ForEach-Object Name) -join '+'
+            cmd /c "copy /b $parts tophos.iso"
+
+          Birleştirdikten sonra .sha256 dosyasıyla doğrula.
+
+          Not: ISO doğrudan (parçasız) de indirilebilir; o durumda birleştirme
+          gerekmez ve doğrudan VirtualBox'ta kullanılabilir.
+          EOF
+
+          echo "==> Artifact içeriği:"
+          ls -lh artifact
+
+      - name: ISO artifact yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: tophos-iso
+          path: artifact/*
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# ┌────────────────────────────────────────────────────────────────────┐
+# │  TophOS Kurulum Sihirbazı (TUI)                                    │
+# │  Arch tabanlı · Hyprland · Caelestia / end-4 masaüstü seçenekleri  │
+# └────────────────────────────────────────────────────────────────────┘
+set -Eeuo pipefail
+
+BACKTITLE="TophOS Kurulum  ·  Arch tabanlı  ·  Hyprland"
+LOG=/var/log/tophos-install.log
+STATUS_FILE=/tmp/tophos-install.status
+export NCURSES_NO_UTF8_ACS=1
+
+if [ "$(id -u)" -ne 0 ]; then
+    if command -v sudo >/dev/null 2>&1; then
+        exec sudo "$0" "$@"
+    fi
+    echo "Bu kurulum root olarak çalıştırılmalı." >&2
+    exit 1
+fi
+
+command -v dialog >/dev/null || { echo "dialog paketi bulunamadı." >&2; exit 1; }
+
+touch "$LOG"
+exec 9>>"$LOG"
+log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&9; }
+
+msg()  { dialog --backtitle "$BACKTITLE" --ok-label "Tamam" --msgbox "$1" "${2:-12}" "${3:-72}"; }
+warn() { dialog --backtitle "$BACKTITLE" --ok-label "Anladım" --msgbox "$1" "${2:-12}" "${3:-72}"; }
+yesno(){ dialog --backtitle "$BACKTITLE" --yes-label "Evet" --no-label "Hayır" --yesno "$1" "${2:-12}" "${3:-72}"; }
+
+on_cancel() { log "Kullanıcı kurulumu iptal etti."; clear; exit 0; }
+trap on_cancel INT TERM
+
+# --- Hoş geldin ---------------------------------------------------------
+dialog --backtitle "$BACKTITLE" --title " TophOS " --ok-label "Kuruluma Başla" --msgbox "\
+TophOS, Arch Linux tabanlı ve Hyprland odaklı bir masaüstü dağıtımıdır.
+
+Bu sihirbaz:
+  • diski bölümlendirir ve biçimlendirir,
+  • TophOS taban sistemini kurar,
+  • GRUB önyükleyicisini yapılandırır,
+  • seçtiğin masaüstünü hazırlar.
+
+Masaüstü seçenekleri:
+  1) TophOS Hyprland  — sade, hızlı, çevrimdışı hazır
+  2) Caelestia Shell  — Quickshell tabanlı, çevrimiçi kurulum
+  3) end-4 dots       — illogical-impulse, çevrimiçi kurulum
+
+UYARI: Kurulum sırasında seçtiğin diskteki TÜM veriler silinir.
+" 24 78 || on_cancel
+
+# --- Disk seçimi --------------------------------------------------------
+LIVE_DISK=""
+live_src=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
+if [ -n "$live_src" ] && [ -b "$live_src" ]; then
+    pk=$(lsblk -no PKNAME "$live_src" 2>/dev/null | head -n1 || true)
+    [ -n "$pk" ] && LIVE_DISK="/dev/$pk"
+fi
+
+declare -a DDEV=() DDESC=()
+while IFS= read -r line; do
+    line=$(printf '%s' "$line" | sed 's/  */ /g')
+    dev=${line%% *}
+    desc=${line#* }
+    [ -n "$dev" ] || continue
+    [ "$dev" = "$LIVE_DISK" ] && continue
+    DDEV+=("$dev")
+    DDESC+=("$desc")
+done < <(lsblk -dpno NAME,SIZE,MODEL,TRAN 2>/dev/null | awk '$1 !~ /\/dev\/(loop|zram|sr|ram)/')
+
+if [ "${#DDEV[@]}" -eq 0 ]; then
+    warn "Kullanılabilir disk bulunamadı.\n\nCanlı ISO'nun bulunduğu disk güvenlik için listeden çıkarılır.\nEn az 8 GiB'lik boş bir disk/VM diski bağlayıp tekrar dene."
+    exit 1
+fi
+
+menu_args=()
+for i in "${!DDEV[@]}"; do
+    menu_args+=("${DDEV[$i]}" "${DDESC[$i]}")
+done
+
+DISK=$(dialog --stdout --backtitle "$BACKTITLE" --title " Hedef Disk " \
+    --menu "TophOS'un kurulacağı diski seç.\n\nDİKKAT: Seçilen disk tamamen silinecek." \
+    22 78 10 "${menu_args[@]}") || on_cancel
+log "Hedef disk: $DISK"
+
+yesno "Şu diskteki TÜM bölümler ve veriler silinecek:\n\n    $DISK\n\nDevam etmek istiyor musun?" 12 72 || on_cancel
+
+# --- Sistem bilgileri ---------------------------------------------------
+HOSTNAME_DEFAULT="tophos"
+while :; do
+    HOSTNAME=$(dialog --stdout --backtitle "$BACKTITLE" --title " Bilgisayar Adı " \
+        --inputbox "Bilgisayar adı (hostname):" 10 60 "$HOSTNAME_DEFAULT") || on_cancel
+    [[ "$HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] && break
+    warn "Geçersiz isim. Yalnızca harf, rakam ve tire kullan; başında/sonunda tire olmasın."
+done
+
+USERNAME_DEFAULT="toph"
+while :; do
+    USERNAME=$(dialog --stdout --backtitle "$BACKTITLE" --title " Kullanıcı " \
+        --inputbox "Kullanıcı adı:" 10 60 "$USERNAME_DEFAULT") || on_cancel
+    if [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$USERNAME" != "root" ]; then
+        break
+    fi
+    warn "Geçersiz kullanıcı adı. Küçük harfle başla; harf, rakam, _ ve - kullan."
+done
+
+while :; do
+    PASS=$(dialog --stdout --backtitle "$BACKTITLE" --title " Parola " \
+        --passwordbox "Kullanıcı parolası (en az 4 karakter):" 10 60) || on_cancel
+    if [ ${#PASS} -lt 4 ]; then
+        warn "Parola en az 4 karakter olmalı."
+        continue
+    fi
+    if [[ "$PASS" == *:* ]]; then
+        warn "Parola iki nokta üst üste (:) içeremez. Lütfen başka bir parola seç."
+        continue
+    fi
+    PASS2=$(dialog --stdout --backtitle "$BACKTITLE" --title " Parola " \
+        --passwordbox "Parolayı tekrar gir:" 10 60) || on_cancel
+    if [ "$PASS" = "$PASS2" ]; then
+        break
+    fi
+    warn "Parolalar eşleşmiyor. Tekrar dene."
+done
+PASS_B64=$(printf '%s' "$PASS" | base64 -w0)
+unset PASS PASS2
+
+# --- Saat dilimi --------------------------------------------------------
+mapfile -t REGIONS < <(awk '!/^#/ && NF >= 3 {split($3,a,"/"); print a[1]}' /usr/share/zoneinfo/zone.tab | sort -u)
+region_args=("UTC" "UTC (evrensel saat)")
+for r in "${REGIONS[@]}"; do
+    region_args+=("$r" "$r")
+done
+REGION=$(dialog --stdout --backtitle "$BACKTITLE" --title " Saat Dilimi " \
+    --menu "Bölge seç:" 22 60 15 "${region_args[@]}") || on_cancel
+
+if [ "$REGION" = "UTC" ]; then
+    TZ_VALUE="UTC"
+else
+    mapfile -t CITIES < <(awk -v reg="$REGION" '!/^#/ && NF >= 3 {split($3,a,"/"); if (a[1] == reg) print $3}' /usr/share/zoneinfo/zone.tab | sort)
+    city_args=()
+    for c in "${CITIES[@]}"; do
+        city_args+=("$c" "${c#*/}")
+    done
+    TZ_VALUE=$(dialog --stdout --backtitle "$BACKTITLE" --title " Saat Dilimi " \
+        --menu "Şehir seç:" 22 65 15 "${city_args[@]}") || on_cancel
+fi
+log "Saat dilimi: $TZ_VALUE"
+
+# --- Masaüstü seçimi ----------------------------------------------------
+DESKTOP=$(dialog --stdout --backtitle "$BACKTITLE" --title " Masaüstü " \
+    --radiolist "TophOS ile birlikte kurulacak masaüstünü seç:" 22 82 3 \
+    plain     "TophOS Hyprland — sade, hızlı, tamamen çevrimdışı kurulur" off \
+    caelestia "Caelestia Shell — Quickshell tabanlı, internet gerektirir" off \
+    end4      "end-4 dots (illogical-impulse) — önerilen, internet gerektirir" on) || on_cancel
+log "Masaüstü seçimi: $DESKTOP"
+
+if [[ "$DESKTOP" == "caelestia" || "$DESKTOP" == "end4" ]]; then
+    if curl -fsSL --max-time 8 https://archlinux.org/ >/dev/null 2>&1; then
+        ONLINE=1
+        warn "İnternet bağlantısı algılandı.\n\nTophOS Hyprland tabanı şimdi kurulacak. Seçtiğin masaüstü ise ilk oturum açılışında otomatik olarak AUR üzerinden kurulacak.\n\nBu yaklaşım, kurulumun internete bağımlı olmadan tamamlanmasını sağlar. İlk açılışta 5–30 dakika sürebilir." 15 78
+    else
+        ONLINE=0
+        warn "İnternet bağlantısı yok gibi görünüyor.\n\nTophOS Hyprland tabanı şimdi kurulacak. Seçtiğin masaüstü, ilk oturumda internet sağlandığında otomatik kurulacak.\n\nİstersen daha sonra şu komutla da kurabilirsin:\n  sudo tophos-deploy-shell $DESKTOP $USERNAME" 15 78
+    fi
+else
+    ONLINE=0
+fi
+
+UEFI=0
+BOOTMODE="BIOS (GRUB)"
+if [ -d /sys/firmware/efi ]; then
+    UEFI=1
+    BOOTMODE="UEFI (GRUB)"
+fi
+
+DESKTOP_LABEL="TophOS Hyprland"
+[ "$DESKTOP" = "caelestia" ] && DESKTOP_LABEL="Caelestia Shell"
+[ "$DESKTOP" = "end4" ] && DESKTOP_LABEL="end-4 dots (illogical-impulse)"
+ONLINE_LABEL="Hayır"
+[ "$ONLINE" = "1" ] && ONLINE_LABEL="Evet"
+
+yesno "Kurulum özeti\n\n\
+  Disk        : $DISK\n\
+  Önyükleme   : $BOOTMODE\n\
+  Hostname    : $HOSTNAME\n\
+  Kullanıcı   : $USERNAME\n\
+  Saat dilimi : $TZ_VALUE\n\
+  Masaüstü    : $DESKTOP_LABEL\n\
+  İnternet    : $ONLINE_LABEL\n\n\
+DİKKAT: $DISK üzerindeki tüm veriler silinecek.\n\
+Kuruluma başlansın mı?" 22 76 || on_cancel
+
+# --- Yardımcılar --------------------------------------------------------
+partname() {
+    local disk=$1 n=$2
+    if [[ "$disk" =~ [0-9]$ ]]; then
+        printf '%sp%s\n' "$disk" "$n"
+    else
+        printf '%s%s\n' "$disk" "$n"
+    fi
+}
+
+install_system() {
+    echo "==> [1/7] Disk bölümlendiriliyor: $DISK"
+    umount -R /mnt 2>/dev/null || true
+    swapoff -a 2>/dev/null || true
+    wipefs -a "$DISK" >/dev/null 2>&1 || true
+    sgdisk --zap-all "$DISK" >/dev/null
+
+    if [ "$UEFI" = "1" ]; then
+        sgdisk -n 1:0:+512M -t 1:ef00 -c 1:"TophOS ESP" \
+               -n 2:0:0     -t 2:8300 -c 2:"TophOS Root" "$DISK" >/dev/null
+    else
+        sgdisk -n 1:0:+1M  -t 1:ef02 -c 1:"TophOS BIOS" \
+               -n 2:0:0    -t 2:8300 -c 2:"TophOS Root" "$DISK" >/dev/null
+    fi
+    partprobe "$DISK" 2>/dev/null || true
+    udevadm settle
+
+    ROOT_PART=$(partname "$DISK" 2)
+    ESP_PART=$(partname "$DISK" 1)
+    [ -b "$ROOT_PART" ] || { echo "Kök bölümü oluşmadı: $ROOT_PART"; return 1; }
+
+    echo "==> [2/7] Dosya sistemleri oluşturuluyor"
+    if [ "$UEFI" = "1" ]; then
+        mkfs.fat -F32 -n TOPHESP "$ESP_PART" >/dev/null
+    fi
+    mkfs.ext4 -F -L TophOS "$ROOT_PART" >/dev/null
+
+    mount "$ROOT_PART" /mnt
+    if [ "$UEFI" = "1" ]; then
+        mkdir -p /mnt/boot/efi
+        mount "$ESP_PART" /mnt/boot/efi
+    fi
+
+    echo "==> [3/7] TophOS dosyaları kopyalanıyor (birkaç dakika sürebilir)..."
+    rsync -aHAX --one-file-system \
+        --exclude=/proc --exclude=/sys --exclude=/dev --exclude=/run \
+        --exclude=/tmp --exclude=/mnt --exclude=/media --exclude=/lost+found \
+        --exclude=/home/toph --exclude=/root/.cache \
+        --exclude=/var/cache/pacman/pkg \
+        / /mnt/
+
+    echo "==> [4/7] fstab ve DNS ayarlanıyor"
+    genfstab -U /mnt >/mnt/etc/fstab
+    # chroot içinde AUR/pacman erişimi için gerçek bir resolv.conf bırak.
+    rm -f /mnt/etc/resolv.conf
+    cp -L /etc/resolv.conf /mnt/etc/resolv.conf 2>/dev/null \
+        || printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >/mnt/etc/resolv.conf
+    if ! grep -q '^Server' /mnt/etc/pacman.d/mirrorlist 2>/dev/null; then
+        printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n' \
+            >/mnt/etc/pacman.d/mirrorlist
+    fi
+
+    echo "==> [5/7] Hedef sistem yapılandırılıyor (kullanıcı, önyükleyici, servisler)..."
+    arch-chroot /mnt env \
+        TOPHOS_USER="$USERNAME" \
+        TOPHOS_PASS_B64="$PASS_B64" \
+        TOPHOS_HOSTNAME="$HOSTNAME" \
+        TOPHOS_TZ="$TZ_VALUE" \
+        TOPHOS_DESKTOP="$DESKTOP" \
+        TOPHOS_ONLINE="$ONLINE" \
+        TOPHOS_DISK="$DISK" \
+        TOPHOS_UEFI="$UEFI" \
+        /usr/local/lib/tophos/postinstall
+
+    echo "==> [6/7] Son temizlik"
+    rm -f /mnt/etc/sudoers.d/99-tophos-temp
+    sync
+
+    echo "==> [7/7] Bağlantılar kesiliyor"
+    umount -R /mnt
+    echo
+    echo "Kurulum başarıyla tamamlandı."
+}
+
+# --- Kurulum ------------------------------------------------------------
+rm -f "$STATUS_FILE"
+set +e
+( set -e; trap 'echo "$?" > "$STATUS_FILE"' EXIT; install_system ) 2>&1 \
+    | tee -a "$LOG" \
+    | dialog --backtitle "$BACKTITLE" --title " Kurulum Sürüyor " \
+        --no-cancel --programbox "TophOS kuruluyor. Lütfen bekleyin..." 24 100
+set -e
+
+RC=$(cat "$STATUS_FILE" 2>/dev/null || echo 1)
+if [ "$RC" != "0" ]; then
+    log "Kurulum başarısız (rc=$RC)"
+    dialog --backtitle "$BACKTITLE" --title " Kurulum Başarısız " --ok-label "Kapat" \
+        --msgbox "Kurulum tamamlanamadı.\n\nAyrıntılar için:\n$LOG\n\nSon satırlar:\n$(tail -n 12 "$LOG" 2>/dev/null)" 24 96
+    exit 1
+fi
+
+if dialog --backtitle "$BACKTITLE" --title " TophOS Hazır " --yes-label "Yeniden Başlat" --no-label "Kapat" \
+    --yesno "Kurulum başarıyla tamamlandı.\n\nTophOS şimdi yeniden başlatılsın mı?" 12 72; then
+    umount -R /mnt 2>/dev/null || true
+    systemctl reboot
+else
+    msg "Kurulum tamamlandı. Sistemi dilediğin zaman yeniden başlatabilirsin."
+fi

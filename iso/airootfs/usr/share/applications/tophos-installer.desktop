@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TophOS Installer
+Name[tr]=TophOS Kurulum
+Comment=Install TophOS to your disk
+Comment[tr]=TophOS'u diskinize kurun
+Exec=sudo -n /usr/local/bin/tophos-installer
+Icon=system-software-install
+Terminal=true
+Categories=System;Settings;
+Keywords=install;kurulum;tophos;

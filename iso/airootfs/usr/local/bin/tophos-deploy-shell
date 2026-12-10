@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# TophOS — seçilen masaüstü kabuğunu kurar.
+# Kullanım: tophos-deploy-shell <plain|caelestia|end4> <kullanıcı>
+set -Eeuo pipefail
+
+LIB=/usr/local/lib/tophos/lib.sh
+# shellcheck source=/dev/null
+. "$LIB"
+
+tophos_require_root
+
+CHOICE=${1:-}
+USER_NAME=${2:-}
+TEMPLATE=/usr/share/tophos/shells/plain/skel
+
+case "$CHOICE" in
+    plain|caelestia|end4) ;;
+    *) tophos_die "Geçersiz masaüstü seçimi: '$CHOICE' (plain|caelestia|end4)" ;;
+esac
+
+getent passwd "$USER_NAME" >/dev/null || tophos_die "Kullanıcı bulunamadı: $USER_NAME"
+HOME_DIR=$(tophos_user_home "$USER_NAME")
+
+CONFIG_DIR="$HOME_DIR/.config"
+BACKUP_DIR="$HOME_DIR/.config.tophos-backup"
+SUCCESS=0
+
+# Caelestia/end-4 kurulumları mevcut düz yapılandırmanın üzerine yazar.
+# Başarısızlıkta kullanıcıyı çalışan bir masaüstüyle bırakmak için yedek al.
+backup_plain_config() {
+    rm -rf "$BACKUP_DIR"
+    install -d -o "$USER_NAME" -g "$USER_NAME" "$BACKUP_DIR"
+    local d
+    for d in hypr waybar wofi foot mako; do
+        if [ -e "$CONFIG_DIR/$d" ]; then
+            cp -a "$CONFIG_DIR/$d" "$BACKUP_DIR/"
+        fi
+    done
+    chown -R "$USER_NAME:$USER_NAME" "$BACKUP_DIR"
+}
+
+restore_plain_config() {
+    [ -d "$BACKUP_DIR" ] || return 0
+    local d
+    for d in hypr waybar wofi foot mako; do
+        if [ -e "$BACKUP_DIR/$d" ]; then
+            rm -rf "$CONFIG_DIR/$d"
+            mv "$BACKUP_DIR/$d" "$CONFIG_DIR/$d"
+        fi
+    done
+    rm -rf "$BACKUP_DIR"
+    chown -R "$USER_NAME:$USER_NAME" "$CONFIG_DIR" 2>/dev/null || true
+}
+
+drop_backup() {
+    rm -rf "$BACKUP_DIR"
+}
+
+rm -f /tmp/tophos-pending.started
+cleanup() {
+    if [ "$SUCCESS" -eq 0 ]; then
+        restore_plain_config || true
+    fi
+    rm -f /tmp/tophos-pending.started /etc/sudoers.d/99-tophos-temp
+    rm -rf /tmp/tophos-yay /tmp/tophos-dots-hyprland /tmp/tophos-dots
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+tophos_log "Masaüstü kurulumu başlıyor: $CHOICE → $USER_NAME ($HOME_DIR)"
+
+deploy_plain() {
+    tophos_log "Düz Hyprland yapılandırması kopyalanıyor..."
+    install -d -o "$USER_NAME" -g "$USER_NAME" "$HOME_DIR"
+    rsync -a "$TEMPLATE"/ "$HOME_DIR"/
+    tophos_chown_home "$USER_NAME"
+    tophos_log "Düz Hyprland hazır."
+}
+
+ensure_yay() {
+    if run_as_user "$USER_NAME" 'command -v yay >/dev/null 2>&1'; then
+        tophos_log "yay zaten kurulu."
+        return 0
+    fi
+    tophos_log "yay (AUR yardımcısı) kuruluyor..."
+    pacman -S --needed --noconfirm base-devel git >/dev/null
+    run_as_user "$USER_NAME" '
+        rm -rf /tmp/tophos-yay
+        git clone --depth=1 https://aur.archlinux.org/yay-bin.git /tmp/tophos-yay
+        cd /tmp/tophos-yay
+        makepkg -si --noconfirm
+    '
+    tophos_log "yay kuruldu."
+}
+
+deploy_caelestia() {
+    tophos_online || tophos_die "Caelestia kurulumu için internet bağlantısı gerekli."
+    pacman -S --needed --noconfirm base-devel git >/dev/null
+    ensure_yay
+    backup_plain_config
+    tophos_log "caelestia-cli AUR'dan kuruluyor..."
+    if ! run_as_user "$USER_NAME" '
+        yay -S --needed --noconfirm caelestia-cli
+    '; then
+        tophos_log "caelestia-cli kurulamadı; düz masaüstü geri yükleniyor."
+        restore_plain_config
+        return 1
+    fi
+    tophos_log "Caelestia dotfiles kuruluyor (biraz sürebilir)..."
+    if ! run_as_user "$USER_NAME" 'caelestia install --noconfirm'; then
+        tophos_log "Caelestia dotfiles kurulamadı; düz masaüstü geri yükleniyor."
+        restore_plain_config
+        return 1
+    fi
+    run_as_user "$USER_NAME" 'caelestia scheme set -n caelestia' || true
+    drop_backup
+    tophos_chown_home "$USER_NAME"
+    tophos_log "Caelestia hazır."
+}
+
+deploy_end4() {
+    tophos_online || tophos_die "end-4 dots kurulumu için internet bağlantısı gerekli."
+    pacman -S --needed --noconfirm base-devel git >/dev/null
+    ensure_yay
+    backup_plain_config
+    tophos_log "end-4 dots-hyprland indiriliyor..."
+    if ! run_as_user "$USER_NAME" '
+        rm -rf /tmp/tophos-dots-hyprland
+        git clone --depth=1 https://github.com/end-4/dots-hyprland.git /tmp/tophos-dots-hyprland
+        cd /tmp/tophos-dots-hyprland
+        ./setup install --force --skip-sysupdate --skip-allgreeting --ignore-outdate --skip-plasmaintg
+    '; then
+        tophos_log "end-4 kurulumu başarısız; düz masaüstü geri yükleniyor."
+        restore_plain_config
+        return 1
+    fi
+    drop_backup
+    tophos_chown_home "$USER_NAME"
+    tophos_log "end-4 dots (illogical-impulse) hazır."
+}
+
+tophos_temp_sudo "$USER_NAME"
+case "$CHOICE" in
+    plain)     deploy_plain ;;
+    caelestia) deploy_caelestia ;;
+    end4)      deploy_end4 ;;
+esac
+
+SUCCESS=1
+tophos_write_desktop_marker "$CHOICE" "$USER_NAME"
+tophos_mark_ready "$CHOICE"
+tophos_log "Masaüstü kurulumu tamamlandı: $CHOICE"
+printf '\nTophOS: %s masaüstü kurulumu tamamlandı.\n' "$CHOICE"

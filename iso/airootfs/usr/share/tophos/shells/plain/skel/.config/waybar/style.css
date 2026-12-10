@@ -1,0 +1,122 @@
+/* TophOS — Waybar teması (toprak + fildişi yeşil) */
+
+* {
+    border: none;
+    border-radius: 0;
+    font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+    font-size: 13px;
+    min-height: 0;
+}
+
+window#waybar {
+    background: transparent;
+    color: #e6ebe8;
+}
+
+.modules-left,
+.modules-center,
+.modules-right {
+    background: rgba(18, 24, 21, 0.88);
+    border: 1px solid rgba(198, 242, 107, 0.16);
+    border-radius: 14px;
+    padding: 4px 10px;
+    margin: 0 2px;
+}
+
+#custom-tophos {
+    color: #c6f26b;
+    font-weight: 800;
+    letter-spacing: 1px;
+    padding: 0 8px 0 2px;
+}
+
+#workspaces button {
+    padding: 0 10px;
+    margin: 2px 1px;
+    color: #9aa8a2;
+    background: transparent;
+    border-radius: 9px;
+    transition: all 160ms ease;
+}
+
+#workspaces button:hover {
+    background: rgba(198, 242, 107, 0.12);
+    color: #e6ebe8;
+}
+
+#workspaces button.active {
+    background: #c6f26b;
+    color: #101512;
+    font-weight: 700;
+}
+
+#workspaces button.urgent {
+    background: #e07a5f;
+    color: #101512;
+}
+
+#window {
+    color: #b9c4bf;
+    padding: 0 10px;
+    font-weight: 500;
+}
+
+#clock {
+    color: #e6ebe8;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    padding: 0 6px;
+}
+
+#pulseaudio,
+#network,
+#cpu,
+#memory,
+#battery,
+#tray,
+#custom-power {
+    padding: 0 9px;
+    color: #b9c4bf;
+}
+
+#pulseaudio:hover,
+#network:hover,
+#cpu:hover,
+#memory:hover,
+#battery:hover {
+    color: #c6f26b;
+}
+
+#battery.charging {
+    color: #c6f26b;
+}
+
+#battery.warning {
+    color: #e6c77a;
+}
+
+#battery.critical:not(.charging) {
+    color: #e07a5f;
+    animation: blink 1s linear infinite alternate;
+}
+
+#custom-power {
+    color: #e6c77a;
+    font-size: 16px;
+    padding-right: 4px;
+}
+
+#custom-power:hover {
+    color: #e07a5f;
+}
+
+#tray menu {
+    background: #141a17;
+    border: 1px solid rgba(198, 242, 107, 0.2);
+    border-radius: 10px;
+    color: #e6ebe8;
+}
+
+@keyframes blink {
+    to { color: #ff8f73; }
+}

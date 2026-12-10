@@ -1,0 +1,6 @@
+-- TophOS kişisel Hyprland ayarları.
+-- Bu dosya güncellemelerde DEĞİŞTİRİLMEZ; kendi kısayollarını buraya ekle.
+--
+-- Örnek:
+-- hl.bind("SUPER + B", hl.dsp.exec_cmd("firefox"))
+-- hl.monitor({ output = "DP-1", mode = "2560x1440@144", position = "0x0", scale = 1 })

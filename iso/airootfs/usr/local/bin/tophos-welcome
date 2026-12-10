@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# TophOS — canlı oturum karşılaması: kurulum sihirbazını açar.
+set -Eeuo pipefail
+
+[ -f /etc/tophos/live ] || exit 0
+FLAG="${XDG_RUNTIME_DIR:-/tmp}/tophos-welcome-shown"
+[ -f "$FLAG" ] && exit 0
+touch "$FLAG"
+
+sleep 2
+command -v foot >/dev/null || exit 0
+exec foot --app-id=tophos-installer --title="TophOS Kurulum" \
+    -e sudo -n /usr/local/bin/tophos-installer

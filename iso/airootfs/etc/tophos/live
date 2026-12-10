@@ -1,0 +1,2 @@
+Bu dosya, sistemin canlı ISO üzerinden çalıştığını belirtir.
+Kurulum tamamlandığında /usr/local/lib/tophos/postinstall tarafından silinir.

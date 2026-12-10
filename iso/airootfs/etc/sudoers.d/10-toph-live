@@ -1,0 +1,3 @@
+# Canlı ortam kullanıcısı — yalnızca ISO'da bulunur.
+# Kurulum tamamlanınca postinstall bu dosyayı siler.
+toph ALL=(ALL:ALL) NOPASSWD: ALL

@@ -1,0 +1,16 @@
+# Derleme çıktıları
+/work/
+/out/
+*.iso
+*.iso.sha256
+
+# Python
+__pycache__/
+*.pyc
+
+# Editör / işletim sistemi
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

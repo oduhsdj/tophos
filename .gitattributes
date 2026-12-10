@@ -1,0 +1,11 @@
+# Tüm metin dosyaları LF ile saklansın (archiso/Linux uyumluluğu).
+* text=auto eol=lf
+
+# İkili dosyalar
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.iso binary
+*.gz binary
+*.zst binary

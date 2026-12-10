@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# TophOS — hedef sisteme kurulum sonrası yapılandırma.
+# Yalnızca kurulum sihirbazı tarafından, hedef kök içinde (chroot) çalıştırılır.
+set -Eeuo pipefail
+
+# shellcheck source=/dev/null
+. /usr/local/lib/tophos/lib.sh
+
+trap 'tophos_log "Kurulum sonrası betik hata verdi (satır $LINENO)."' ERR
+
+: "${TOPHOS_USER:?TOPHOS_USER tanımlı değil}"
+: "${TOPHOS_HOSTNAME:?TOPHOS_HOSTNAME tanımlı değil}"
+: "${TOPHOS_TZ:?TOPHOS_TZ tanımlı değil}"
+: "${TOPHOS_DESKTOP:?TOPHOS_DESKTOP tanımlı değil}"
+: "${TOPHOS_DISK:?TOPHOS_DISK tanımlı değil}"
+: "${TOPHOS_UEFI:=0}"
+: "${TOPHOS_ONLINE:=0}"
+
+TOPHOS_PASS=$(printf '%s' "${TOPHOS_PASS_B64:-}" | base64 -d)
+[ -n "$TOPHOS_PASS" ] || tophos_die "Boş parola kabul edilmez."
+
+tophos_log "Hedef sistem yapılandırılıyor: $TOPHOS_USER@$TOPHOS_HOSTNAME"
+
+###############  Canlı ortam izlerini temizle  ###############
+tophos_log "Canlı ISO izleri temizleniyor..."
+rm -f /etc/tophos/live /etc/tophos/session.lua
+rm -f /etc/sudoers.d/10-toph-live
+rm -f /etc/sddm.conf.d/10-tophos-live.conf
+rm -f /etc/mkinitcpio.conf.d/archiso.conf
+rm -f /usr/local/bin/tophos-welcome /usr/local/bin/tophos-installer
+rm -f /usr/share/applications/tophos-installer.desktop
+# Canlı TTY otomatik girişini hedef sistemden kaldır.
+systemctl disable getty@tty2.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/getty@tty2.service.d/autologin.conf
+rmdir /etc/systemd/system/getty@tty2.service.d 2>/dev/null || true
+userdel -r toph 2>/dev/null || true
+rm -rf /home/toph
+rm -rf /root/.cache /root/.bash_history
+
+# Canlı ortamdan kopyalanan kimlikleri sıfırla.
+rm -f /etc/machine-id
+rm -f /etc/ssh/ssh_host_*
+rm -f /etc/NetworkManager/system-connections/* 2>/dev/null || true
+
+###############  Kimlik  ###############
+printf '%s\n' "$TOPHOS_HOSTNAME" >/etc/hostname
+cat >/etc/issue <<'EOF'
+TophOS \r  (\l)
+EOF
+cat >/etc/motd <<'EOF'
+
+  TophOS — Arch tabanlı · Hyprland
+  Yardım:  sudo tophos-deploy-shell <plain|caelestia|end4> <kullanıcı>
+
+EOF
+cat >/etc/hosts <<EOF
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   $TOPHOS_HOSTNAME.localdomain $TOPHOS_HOSTNAME
+EOF
+
+###############  Saat dilimi  ###############
+[ -e "/usr/share/zoneinfo/$TOPHOS_TZ" ] || tophos_die "Geçersiz saat dilimi: $TOPHOS_TZ"
+ln -sf "/usr/share/zoneinfo/$TOPHOS_TZ" /etc/localtime
+hwclock --systohc 2>/dev/null || true
+
+###############  Yerel ayarlar  ###############
+sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+sed -i 's/^#tr_TR.UTF-8 UTF-8/tr_TR.UTF-8 UTF-8/' /etc/locale.gen
+locale-gen
+printf 'LANG=en_US.UTF-8\n' >/etc/locale.conf
+printf 'KEYMAP=trq\n' >/etc/vconsole.conf
+
+###############  Kullanıcı  ###############
+tophos_log "Kullanıcı oluşturuluyor: $TOPHOS_USER"
+GROUPS=""
+for g in wheel video audio storage power network optical lp input rfkill; do
+    if getent group "$g" >/dev/null; then
+        GROUPS="${GROUPS:+$GROUPS,}$g"
+    fi
+done
+if ! id "$TOPHOS_USER" >/dev/null 2>&1; then
+    useradd -m -G "$GROUPS" -s /bin/bash "$TOPHOS_USER"
+fi
+printf '%s:%s\n' "$TOPHOS_USER" "$TOPHOS_PASS" | chpasswd
+passwd -l root >/dev/null 2>&1 || true
+unset TOPHOS_PASS
+
+###############  Sudo  ###############
+# Günlük wheel erişimi 10-wheel dosyasında.
+# Bekleyen masaüstü kurulumu için yalnızca bu betiğe parolasız izin:
+printf '%%wheel ALL=(root) NOPASSWD: /usr/local/bin/tophos-deploy-shell\n' \
+    >/etc/sudoers.d/20-tophos-deploy
+chmod 440 /etc/sudoers.d/20-tophos-deploy
+
+###############  Varsayılan düz masaüstü  ###############
+# Her senaryoda çalışan bir taban bırak (çevrimdışı yedek).
+install -d -o "$TOPHOS_USER" -g "$TOPHOS_USER" "/home/$TOPHOS_USER"
+USER_HOME=$(tophos_user_home "$TOPHOS_USER")
+rsync -a /usr/share/tophos/shells/plain/skel/ "$USER_HOME"/
+chown -R "$TOPHOS_USER:$TOPHOS_USER" "$USER_HOME"
+
+###############  Servisler  ###############
+tophos_log "Servisler etkinleştiriliyor..."
+systemctl enable sddm.service NetworkManager.service bluetooth.service fstrim.timer >/dev/null
+systemctl set-default graphical.target
+systemd-machine-id-setup >/dev/null 2>&1 || true
+install -d /var/lib/dbus
+ln -sf /etc/machine-id /var/lib/dbus/machine-id
+
+###############  Initramfs  ###############
+tophos_log "initramfs oluşturuluyor..."
+mkinitcpio -P
+
+###############  Önyükleyici  ###############
+tophos_log "GRUB kuruluyor..."
+sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="TophOS"/' /etc/default/grub
+sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=5/' /etc/default/grub
+grep -q '^GRUB_DISABLE_OS_PROBER=' /etc/default/grub \
+    && sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' /etc/default/grub \
+    || echo 'GRUB_DISABLE_OS_PROBER=false' >>/etc/default/grub
+
+if [ "$TOPHOS_UEFI" = "1" ]; then
+    if ! grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+        --bootloader-id=TophOS --recheck; then
+        tophos_log "NVRAM girdisi yazılamadı; taşınabilir EFI yolu deneniyor..."
+        grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+            --bootloader-id=TophOS --removable --recheck
+    fi
+else
+    grub-install --target=i386-pc --recheck "$TOPHOS_DISK"
+fi
+grub-mkconfig -o /boot/grub/grub.cfg
+
+###############  Masaüstü seçimi  ###############
+# Not: Caelestia ve end-4 kurulumları AUR derlemesi ve kullanıcı oturumu
+# gerektirdiği için chroot içinde değil, ilk grafik oturumda çalıştırılır.
+tophos_log "Masaüstü seçimi uygulanıyor: $TOPHOS_DESKTOP"
+case "$TOPHOS_DESKTOP" in
+    plain)
+        tophos-deploy-shell plain "$TOPHOS_USER"
+        ;;
+    caelestia|end4)
+        tophos_log "Masaüstü ilk oturumda kurulacak: $TOPHOS_DESKTOP"
+        printf '%s\n' "$TOPHOS_DESKTOP" >/etc/tophos/pending-desktop
+        printf '%s\n' "$TOPHOS_USER" >/etc/tophos/desktop-user
+        printf '%s\n' "Seçilen masaüstü ilk oturumda kurulacak." >/etc/tophos/pending-reason
+        # Taban olarak çalışan düz masaüstünü hazır bırak.
+        ;;
+    *)
+        tophos_die "Bilinmeyen masaüstü seçimi: $TOPHOS_DESKTOP"
+        ;;
+esac
+
+chown -R "$TOPHOS_USER:$TOPHOS_USER" "$USER_HOME" 2>/dev/null || true
+rm -f /etc/sudoers.d/99-tophos-temp
+rm -rf /var/cache/pacman/pkg/* 2>/dev/null || true
+
+tophos_log "Kurulum tamamlandı."
