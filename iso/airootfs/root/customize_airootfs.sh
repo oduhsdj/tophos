@@ -23,6 +23,21 @@ chown -R toph:toph /home/toph
 locale-gen
 ln -sf /usr/share/zoneinfo/Europe/Istanbul /etc/localtime
 
+# --- Kimlik (os-release paket dosyasıyla çakışmaması için burada yazılır) ---
+cat > /usr/lib/os-release <<'EOF'
+NAME="TophOS"
+PRETTY_NAME="TophOS"
+ID=tophos
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;198;242;107"
+HOME_URL="https://github.com/oduhsdj/tophos"
+SUPPORT_URL="https://github.com/oduhsdj/tophos/issues"
+BUG_REPORT_URL="https://github.com/oduhsdj/tophos/issues"
+LOGO=tophos
+EOF
+ln -sfn ../usr/lib/os-release /etc/os-release
+
 # --- Anahtar halkası (kurulum sırasında AUR/pacman için) ---
 if [ ! -f /etc/pacman.d/gnupg/trustdb.gpg ]; then
     pacman-key --init
