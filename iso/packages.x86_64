@@ -182,6 +182,7 @@ cups-pdf
 system-config-printer
 
 # --- Sanal makine konukları ---
+virtualbox-guest-utils
 qemu-guest-agent
 spice-vdagent
 open-vm-tools

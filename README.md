@@ -58,7 +58,8 @@ kullan.
 
 - x86_64 bilgisayar
 - En az 4 GB RAM (8 GB önerilir)
-- En az 20 GB disk
+- En az 25 GB sanal disk (VirtualBox varsayılanı 10 GB'dir; kurulum için
+  yetersizdir)
 - İnternet (Caelestia / end-4 seçildiyse ilk açılışta)
 
 ## Derleme
@@ -220,6 +221,49 @@ Kişisel ayarlar: `~/.config/hypr/user.lua`
 │   └── make-assets.py           # logo/duvar kağıdı üretimi (Pillow)
 └── README.md
 ```
+
+## Sorun giderme
+
+### Kurulum 3. adımda duruyor / "yeterli boş alan yok"
+
+TophOS canlı kök dosya sistemini hedefe kopyalar; bu işlem yaklaşık 6-8 GB
+yer kaplar. VirtualBox'ta diski **en az 25 GB** yap:
+
+`Ayarlar → Depolama → Sanal sabit disk → Boyut`
+
+Kurulum artık disk alanını önceden denetler ve yetersizse hangi komutun
+başarısız olduğunu günlükte gösterir:
+
+- Kurulum günlüğü: `/var/log/tophos-install.log`
+- Hata penceresinde günlüğün son 300 satırı gösterilir.
+
+### Yeniden başlatınca siyah ekran
+
+1. Önce diskin gerçekten kurulduğundan emin ol: kurulum tamamlanmadan
+   yeniden başlatıldıysa disk boş olur ve siyah ekran görülür. Kurulumu
+   sonuna kadar çalıştır.
+2. GRUB menüsü 5 saniye görünür. Menü görünmüyorsa VM'in UEFI/BIOS
+   önyükleme sırasını kontrol et (VirtualBox: `Sistem → Anakart`).
+3. Açılış iletileri artık gizlenmiyor (`loglevel=4`); takıldığı yeri
+   görebilirsin.
+4. Grafik oturum açılmazsa `Ctrl+Alt+F2` ile ikinci TTY'ye geçip kullanıcı
+   adın ve parolanla giriş yap. Ardından:
+
+   ```bash
+   systemctl status sddm
+   journalctl -b -p err
+   ls -l ~/.config/hypr
+   ```
+
+   Hyprland'ı elle denemek için:
+
+   ```bash
+   Hyprland
+   ```
+
+5. openSUSE/VirtualBox'ta 3B hızlandırma sorun çıkarırsa VM ayarlarından
+   `Görüntü → Grafik Denetleyicisi: VMSVGA` ve `3B Hızlandırma: Açık`
+   seçebilirsin. `virtualbox-guest-utils` ISO'ya dahildir.
 
 ## Bilinen sınırlamalar
 

@@ -103,7 +103,10 @@ chown -R "$TOPHOS_USER:$TOPHOS_USER" "$USER_HOME"
 ###############  Servisler  ###############
 tophos_log "Servisler etkinleştiriliyor..."
 systemctl enable sddm.service NetworkManager.service bluetooth.service fstrim.timer >/dev/null
+systemctl enable vboxservice.service >/dev/null 2>&1 || true
 systemctl set-default graphical.target
+# Grafik oturum açılmazsa Ctrl+Alt+F2 ile kurtarma TTY'sine düşülebilsin.
+systemctl enable getty@tty2.service >/dev/null 2>&1 || true
 systemd-machine-id-setup >/dev/null 2>&1 || true
 install -d /var/lib/dbus
 ln -sf /etc/machine-id /var/lib/dbus/machine-id
@@ -116,6 +119,14 @@ mkinitcpio -P
 tophos_log "GRUB kuruluyor..."
 sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="TophOS"/' /etc/default/grub
 sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=5/' /etc/default/grub
+# Menü her zaman görünsün ve açılış iletileri konsolda kalsın:
+# siyah ekran sorununda kullanıcı en azından nerede takıldığını görebilir.
+sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' /etc/default/grub
+grep -q '^GRUB_TIMEOUT_STYLE=' /etc/default/grub \
+    || echo 'GRUB_TIMEOUT_STYLE=menu' >>/etc/default/grub
+sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"/' /etc/default/grub
+grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub \
+    || echo 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"' >>/etc/default/grub
 grep -q '^GRUB_DISABLE_OS_PROBER=' /etc/default/grub \
     && sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' /etc/default/grub \
     || echo 'GRUB_DISABLE_OS_PROBER=false' >>/etc/default/grub
@@ -127,6 +138,11 @@ if [ "$TOPHOS_UEFI" = "1" ]; then
         grub-install --target=x86_64-efi --efi-directory=/boot/efi \
             --bootloader-id=TophOS --removable --recheck
     fi
+    # NVRAM girdisi kaybolsa bile (bazı VM/BIOS'lar) disk önyüklenebilsin.
+    grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+        --removable --recheck >/dev/null 2>&1 \
+        && tophos_log "Yedek EFI önyükleyici yazıldı (EFI/BOOT/BOOTX64.EFI)." \
+        || tophos_log "Yedek EFI önyükleyici yazılamadı (önemli değil)."
 else
     grub-install --target=i386-pc --recheck "$TOPHOS_DISK"
 fi

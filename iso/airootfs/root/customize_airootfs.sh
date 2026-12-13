@@ -46,6 +46,7 @@ fi
 
 # --- Servisler ---
 systemctl enable sddm.service NetworkManager.service bluetooth.service
+systemctl enable vboxservice.service >/dev/null 2>&1 || true
 # Grafik oturum açılmazsa Ctrl+Alt+F2 ile canlı TTY'ye düşülebilsin.
 systemctl enable getty@tty2.service
 systemctl set-default graphical.target

@@ -20,13 +20,39 @@ fi
 
 command -v dialog >/dev/null || { echo "dialog paketi bulunamadı." >&2; exit 1; }
 
+# --- Ekran boyutuna uyum -------------------------------------------------
+# dialog kutuları sabit piksel değil, terminalin satır/sütun sayısına göre
+# ölçeklenir. Böylece küçük VM pencerelerinde de taşma olmaz.
+ui_refresh() {
+    UI_COLS=$(tput cols 2>/dev/null || true)
+    UI_LINES=$(tput lines 2>/dev/null || true)
+    case "$UI_COLS" in ''|*[!0-9]*) UI_COLS=80 ;; esac
+    case "$UI_LINES" in ''|*[!0-9]*) UI_LINES=24 ;; esac
+    [ "$UI_COLS" -ge 48 ] || UI_COLS=48
+    [ "$UI_LINES" -ge 14 ] || UI_LINES=14
+}
+fit_h() {
+    ui_refresh
+    local h=$1 max=$((UI_LINES - 5))
+    [ "$max" -lt 9 ] && max=9
+    [ "$h" -gt "$max" ] && h=$max
+    printf '%s' "$h"
+}
+fit_w() {
+    ui_refresh
+    local w=$1 max=$((UI_COLS - 4))
+    [ "$max" -lt 48 ] && max=48
+    [ "$w" -gt "$max" ] && w=$max
+    printf '%s' "$w"
+}
+
 touch "$LOG"
 exec 9>>"$LOG"
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&9; }
 
-msg()  { dialog --backtitle "$BACKTITLE" --ok-label "Tamam" --msgbox "$1" "${2:-12}" "${3:-72}"; }
-warn() { dialog --backtitle "$BACKTITLE" --ok-label "Anladım" --msgbox "$1" "${2:-12}" "${3:-72}"; }
-yesno(){ dialog --backtitle "$BACKTITLE" --yes-label "Evet" --no-label "Hayır" --yesno "$1" "${2:-12}" "${3:-72}"; }
+msg()  { dialog --backtitle "$BACKTITLE" --ok-label "Tamam" --msgbox "$1" "$(fit_h "${2:-12}")" "$(fit_w "${3:-72}")"; }
+warn() { dialog --backtitle "$BACKTITLE" --ok-label "Anladım" --msgbox "$1" "$(fit_h "${2:-12}")" "$(fit_w "${3:-72}")"; }
+yesno(){ dialog --backtitle "$BACKTITLE" --yes-label "Evet" --no-label "Hayır" --yesno "$1" "$(fit_h "${2:-12}")" "$(fit_w "${3:-72}")"; }
 
 on_cancel() { log "Kullanıcı kurulumu iptal etti."; clear; exit 0; }
 trap on_cancel INT TERM
@@ -47,7 +73,7 @@ Masaüstü seçenekleri:
   3) end-4 dots       — illogical-impulse, çevrimiçi kurulum
 
 UYARI: Kurulum sırasında seçtiğin diskteki TÜM veriler silinir.
-" 24 78 || on_cancel
+" "$(fit_h 24)" "$(fit_w 78)" || on_cancel
 
 # --- Disk seçimi --------------------------------------------------------
 LIVE_DISK=""
@@ -80,7 +106,7 @@ done
 
 DISK=$(dialog --stdout --backtitle "$BACKTITLE" --title " Hedef Disk " \
     --menu "TophOS'un kurulacağı diski seç.\n\nDİKKAT: Seçilen disk tamamen silinecek." \
-    22 78 10 "${menu_args[@]}") || on_cancel
+    "$(fit_h 22)" "$(fit_w 78)" 10 "${menu_args[@]}") || on_cancel
 log "Hedef disk: $DISK"
 
 yesno "Şu diskteki TÜM bölümler ve veriler silinecek:\n\n    $DISK\n\nDevam etmek istiyor musun?" 12 72 || on_cancel
@@ -89,7 +115,7 @@ yesno "Şu diskteki TÜM bölümler ve veriler silinecek:\n\n    $DISK\n\nDevam 
 HOSTNAME_DEFAULT="tophos"
 while :; do
     HOSTNAME=$(dialog --stdout --backtitle "$BACKTITLE" --title " Bilgisayar Adı " \
-        --inputbox "Bilgisayar adı (hostname):" 10 60 "$HOSTNAME_DEFAULT") || on_cancel
+        --inputbox "Bilgisayar adı (hostname):" "$(fit_h 10)" "$(fit_w 60)" "$HOSTNAME_DEFAULT") || on_cancel
     [[ "$HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] && break
     warn "Geçersiz isim. Yalnızca harf, rakam ve tire kullan; başında/sonunda tire olmasın."
 done
@@ -97,7 +123,7 @@ done
 USERNAME_DEFAULT="toph"
 while :; do
     USERNAME=$(dialog --stdout --backtitle "$BACKTITLE" --title " Kullanıcı " \
-        --inputbox "Kullanıcı adı:" 10 60 "$USERNAME_DEFAULT") || on_cancel
+        --inputbox "Kullanıcı adı:" "$(fit_h 10)" "$(fit_w 60)" "$USERNAME_DEFAULT") || on_cancel
     if [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$USERNAME" != "root" ]; then
         break
     fi
@@ -106,7 +132,7 @@ done
 
 while :; do
     PASS=$(dialog --stdout --backtitle "$BACKTITLE" --title " Parola " \
-        --passwordbox "Kullanıcı parolası (en az 4 karakter):" 10 60) || on_cancel
+        --passwordbox "Kullanıcı parolası (en az 4 karakter):" "$(fit_h 10)" "$(fit_w 60)") || on_cancel
     if [ ${#PASS} -lt 4 ]; then
         warn "Parola en az 4 karakter olmalı."
         continue
@@ -116,7 +142,7 @@ while :; do
         continue
     fi
     PASS2=$(dialog --stdout --backtitle "$BACKTITLE" --title " Parola " \
-        --passwordbox "Parolayı tekrar gir:" 10 60) || on_cancel
+        --passwordbox "Parolayı tekrar gir:" "$(fit_h 10)" "$(fit_w 60)") || on_cancel
     if [ "$PASS" = "$PASS2" ]; then
         break
     fi
@@ -132,7 +158,7 @@ for r in "${REGIONS[@]}"; do
     region_args+=("$r" "$r")
 done
 REGION=$(dialog --stdout --backtitle "$BACKTITLE" --title " Saat Dilimi " \
-    --menu "Bölge seç:" 22 60 15 "${region_args[@]}") || on_cancel
+    --menu "Bölge seç:" "$(fit_h 22)" "$(fit_w 60)" 15 "${region_args[@]}") || on_cancel
 
 if [ "$REGION" = "UTC" ]; then
     TZ_VALUE="UTC"
@@ -143,13 +169,13 @@ else
         city_args+=("$c" "${c#*/}")
     done
     TZ_VALUE=$(dialog --stdout --backtitle "$BACKTITLE" --title " Saat Dilimi " \
-        --menu "Şehir seç:" 22 65 15 "${city_args[@]}") || on_cancel
+        --menu "Şehir seç:" "$(fit_h 22)" "$(fit_w 65)" 15 "${city_args[@]}") || on_cancel
 fi
 log "Saat dilimi: $TZ_VALUE"
 
 # --- Masaüstü seçimi ----------------------------------------------------
 DESKTOP=$(dialog --stdout --backtitle "$BACKTITLE" --title " Masaüstü " \
-    --radiolist "TophOS ile birlikte kurulacak masaüstünü seç:" 22 82 3 \
+    --radiolist "TophOS ile birlikte kurulacak masaüstünü seç:" "$(fit_h 22)" "$(fit_w 82)" 3 \
     plain     "TophOS Hyprland — sade, hızlı, tamamen çevrimdışı kurulur" off \
     caelestia "Caelestia Shell — Quickshell tabanlı, internet gerektirir" off \
     end4      "end-4 dots (illogical-impulse) — önerilen, internet gerektirir" on) || on_cancel
@@ -189,7 +215,7 @@ yesno "Kurulum özeti\n\n\
   Masaüstü    : $DESKTOP_LABEL\n\
   İnternet    : $ONLINE_LABEL\n\n\
 DİKKAT: $DISK üzerindeki tüm veriler silinecek.\n\
-Kuruluma başlansın mı?" 22 76 || on_cancel
+Kuruluma başlansın mı?" "$(fit_h 24)" "$(fit_w 76)" || on_cancel
 
 # --- Yardımcılar --------------------------------------------------------
 partname() {
@@ -202,7 +228,20 @@ partname() {
 }
 
 install_system() {
-    echo "==> [1/7] Disk bölümlendiriliyor: $DISK"
+    local disk_bytes="" rsync_rc=0
+    # Hangi komutun kurulumu kestiğini günlükte açıkça göster.
+    trap 'echo >&2; echo "HATA: \`$BASH_COMMAND\` komutu başarısız oldu (satır $LINENO)." >&2' ERR
+
+    disk_bytes=$(lsblk -bndo SIZE "$DISK" 2>/dev/null | head -n1 || true)
+    if [ -n "$disk_bytes" ] && [ "$disk_bytes" -lt $((16 * 1024 * 1024 * 1024)) ]; then
+        echo "HATA: $DISK yalnızca $((disk_bytes / 1024 / 1024 / 1024)) GiB."
+        echo "TophOS kurulumu için en az 16 GiB disk gerekir."
+        echo "VirtualBox'ta VM diskini 25 GB veya daha büyük yapıp tekrar dene."
+        echo "(Ayarlar → Depolama → Sanal sabit disk → Boyut)"
+        return 1
+    fi
+
+    echo "==> [1/8] Disk bölümlendiriliyor: $DISK"
     umount -R /mnt 2>/dev/null || true
     swapoff -a 2>/dev/null || true
     wipefs -a "$DISK" >/dev/null 2>&1 || true
@@ -222,27 +261,73 @@ install_system() {
     ESP_PART=$(partname "$DISK" 1)
     [ -b "$ROOT_PART" ] || { echo "Kök bölümü oluşmadı: $ROOT_PART"; return 1; }
 
-    echo "==> [2/7] Dosya sistemleri oluşturuluyor"
+    echo "==> [2/8] Dosya sistemleri oluşturuluyor"
     if [ "$UEFI" = "1" ]; then
         mkfs.fat -F32 -n TOPHESP "$ESP_PART" >/dev/null
     fi
     mkfs.ext4 -F -L TophOS "$ROOT_PART" >/dev/null
 
+    mkdir -p /mnt
     mount "$ROOT_PART" /mnt
     if [ "$UEFI" = "1" ]; then
         mkdir -p /mnt/boot/efi
         mount "$ESP_PART" /mnt/boot/efi
     fi
 
-    echo "==> [3/7] TophOS dosyaları kopyalanıyor (birkaç dakika sürebilir)..."
-    rsync -aHAX --one-file-system \
+    echo "==> [3/8] Disk alanı denetleniyor..."
+    local need avail
+    need=$(du -sxB1 / 2>/dev/null | awk '{print $1}' || true)
+    avail=$(df -B1 --output=avail /mnt 2>/dev/null | tail -n1 | tr -d ' ' || true)
+    case "$need" in ''|*[!0-9]*) need=0 ;; esac
+    case "$avail" in ''|*[!0-9]*) avail=0 ;; esac
+    echo "    Kopyalanacak veri : $((need / 1024 / 1024)) MiB"
+    echo "    Boş alan          : $((avail / 1024 / 1024)) MiB"
+    if [ "$need" -gt 0 ] && [ "$avail" -gt 0 ] \
+        && [ "$avail" -lt $((need + 1024 * 1024 * 1024)) ]; then
+        echo "HATA: Hedef diskte yeterli boş alan yok."
+        echo "      Kurulum için yaklaşık $((need / 1024 / 1024)) MiB + 1 GiB pay gerekir."
+        echo "      Kullanılabilir: $((avail / 1024 / 1024)) MiB."
+        echo "      Sanal diski büyütüp (en az 25 GB) tekrar dene."
+        return 1
+    fi
+
+    echo "==> [4/8] TophOS dosyaları kopyalanıyor (birkaç dakika sürebilir)..."
+    install -d -m 755 /mnt/var/cache /mnt/var/log
+    install -d -m 1777 /mnt/var/tmp
+    # Volatile dizinleri dışarıda bırak: canlı ortamda değişen dosyalar
+    # rsync'i 23/24 ile sonlandırıp kurulumu yarıda kesiyordu.
+    rsync -aHAX --one-file-system --info=progress2 \
         --exclude=/proc --exclude=/sys --exclude=/dev --exclude=/run \
         --exclude=/tmp --exclude=/mnt --exclude=/media --exclude=/lost+found \
         --exclude=/home/toph --exclude=/root/.cache \
-        --exclude=/var/cache/pacman/pkg \
-        / /mnt/
+        --exclude=/var/cache --exclude=/var/log --exclude=/var/tmp \
+        --exclude=/var/lib/systemd/coredump \
+        --exclude=/var/lib/pacman/db.lck \
+        --exclude=/etc/resolv.conf \
+        / /mnt/ || rsync_rc=$?
 
-    echo "==> [4/7] fstab ve DNS ayarlanıyor"
+    case "$rsync_rc" in
+        0) ;;
+        23|24)
+            echo "UYARI: Kopyalama sırasında değişen/geçici dosyalar atlandı (rsync kodu $rsync_rc)."
+            echo "        Kuruluma devam ediliyor; bu durum normaldir."
+            ;;
+        *)
+            echo "HATA: Dosya kopyalama başarısız oldu (rsync kodu $rsync_rc)."
+            return 1
+            ;;
+    esac
+    install -d -m 755 /mnt/var/cache /mnt/var/log
+    install -d -m 1777 /mnt/var/tmp
+    for f in /mnt/etc/pacman.conf /mnt/usr/bin/bash /mnt/usr/lib/os-release; do
+        if [ ! -e "$f" ]; then
+            echo "HATA: Kopyalama eksik görünüyor ($f yok)."
+            echo "      Disk arızası veya yetersiz alan olabilir."
+            return 1
+        fi
+    done
+
+    echo "==> [5/8] fstab ve DNS ayarlanıyor"
     genfstab -U /mnt >/mnt/etc/fstab
     # chroot içinde AUR/pacman erişimi için gerçek bir resolv.conf bırak.
     rm -f /mnt/etc/resolv.conf
@@ -253,7 +338,7 @@ install_system() {
             >/mnt/etc/pacman.d/mirrorlist
     fi
 
-    echo "==> [5/7] Hedef sistem yapılandırılıyor (kullanıcı, önyükleyici, servisler)..."
+    echo "==> [6/8] Hedef sistem yapılandırılıyor (kullanıcı, önyükleyici, servisler)..."
     arch-chroot /mnt env \
         TOPHOS_USER="$USERNAME" \
         TOPHOS_PASS_B64="$PASS_B64" \
@@ -265,11 +350,11 @@ install_system() {
         TOPHOS_UEFI="$UEFI" \
         /usr/local/lib/tophos/postinstall
 
-    echo "==> [6/7] Son temizlik"
+    echo "==> [7/8] Son temizlik"
     rm -f /mnt/etc/sudoers.d/99-tophos-temp
     sync
 
-    echo "==> [7/7] Bağlantılar kesiliyor"
+    echo "==> [8/8] Bağlantılar kesiliyor"
     umount -R /mnt
     echo
     echo "Kurulum başarıyla tamamlandı."
@@ -281,19 +366,21 @@ set +e
 ( set -e; trap 'echo "$?" > "$STATUS_FILE"' EXIT; install_system ) 2>&1 \
     | tee -a "$LOG" \
     | dialog --backtitle "$BACKTITLE" --title " Kurulum Sürüyor " \
-        --no-cancel --programbox "TophOS kuruluyor. Lütfen bekleyin..." 24 100
+        --no-cancel --programbox "TophOS kuruluyor. Lütfen bekleyin..." "$(fit_h 24)" "$(fit_w 100)"
 set -e
 
 RC=$(cat "$STATUS_FILE" 2>/dev/null || echo 1)
 if [ "$RC" != "0" ]; then
     log "Kurulum başarısız (rc=$RC)"
+    tail -n 300 "$LOG" 2>/dev/null > /tmp/tophos-install-fail.log || true
     dialog --backtitle "$BACKTITLE" --title " Kurulum Başarısız " --ok-label "Kapat" \
-        --msgbox "Kurulum tamamlanamadı.\n\nAyrıntılar için:\n$LOG\n\nSon satırlar:\n$(tail -n 12 "$LOG" 2>/dev/null)" 24 96
+        --textbox /tmp/tophos-install-fail.log "$(fit_h 26)" "$(fit_w 100)"
+    msg "Kurulum tamamlanamadı.\n\nAz önce gösterilen hata penceresinde ayrıntılar var.\nTam günlük: $LOG\n\nEn sık neden: sanal disk çok küçük (en az 25 GB olmalı).\n\nDiski değiştirmeden sihirbazı tekrar açıp yeniden deneyebilirsin. Sorun sürerse günlüğün son satırlarını paylaş." 18 78
     exit 1
 fi
 
 if dialog --backtitle "$BACKTITLE" --title " TophOS Hazır " --yes-label "Yeniden Başlat" --no-label "Kapat" \
-    --yesno "Kurulum başarıyla tamamlandı.\n\nTophOS şimdi yeniden başlatılsın mı?" 12 72; then
+    --yesno "Kurulum başarıyla tamamlandı.\n\nTophOS şimdi yeniden başlatılsın mı?" "$(fit_h 12)" "$(fit_w 72)"; then
     umount -R /mnt 2>/dev/null || true
     systemctl reboot
 else
