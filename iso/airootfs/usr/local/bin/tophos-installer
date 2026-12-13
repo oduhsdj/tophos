@@ -330,6 +330,11 @@ install_system() {
     esac
     install -d -m 755 /mnt/var/cache /mnt/var/log
     install -d -m 1777 /mnt/var/tmp
+    # Bu dizinler rsync'te dışlandığı için hedefte oluşmaz. arch-chroot
+    # /dev, /proc, /sys ve /run üzerine bağlama yaptığından bunların var
+    # olması zorunludur (yoksa "failed to setup chroot" hatası verir).
+    install -d -m 755 /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/mnt /mnt/media /mnt/srv
+    install -d -m 1777 /mnt/tmp
     for f in /mnt/etc/pacman.conf /mnt/usr/bin/bash /mnt/usr/lib/os-release; do
         if [ ! -e "$f" ]; then
             echo "HATA: Kopyalama eksik görünüyor ($f yok)."
