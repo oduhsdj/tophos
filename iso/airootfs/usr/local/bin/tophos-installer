@@ -24,8 +24,19 @@ command -v dialog >/dev/null || { echo "dialog paketi bulunamadı." >&2; exit 1;
 # dialog kutuları sabit piksel değil, terminalin satır/sütun sayısına göre
 # ölçeklenir. Böylece küçük VM pencerelerinde de taşma olmaz.
 ui_refresh() {
-    UI_COLS=$(tput cols 2>/dev/null || true)
-    UI_LINES=$(tput lines 2>/dev/null || true)
+    local size=""
+    # Command substitution içinde stdout boru olduğu için tput cols genelde
+    # 80 döner; gerçek boyutu denetim terminalinden (stty) oku.
+    size=$(stty size < /dev/tty 2>/dev/null || true)
+    if [ -n "$size" ]; then
+        UI_LINES=${size% *}
+        UI_COLS=${size#* }
+    else
+        UI_COLS=$(tput cols 2>/dev/null || true)
+        UI_LINES=$(tput lines 2>/dev/null || true)
+    fi
+    case "$UI_COLS" in ''|*[!0-9]*) UI_COLS=${COLUMNS:-80} ;; esac
+    case "$UI_LINES" in ''|*[!0-9]*) UI_LINES=${LINES:-24} ;; esac
     case "$UI_COLS" in ''|*[!0-9]*) UI_COLS=80 ;; esac
     case "$UI_LINES" in ''|*[!0-9]*) UI_LINES=24 ;; esac
     [ "$UI_COLS" -ge 48 ] || UI_COLS=48
