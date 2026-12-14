@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# TophOS — Hyprland oturum sarmalayıcısı.
+#
+# Amaç: sanal makinelerde / sorunlu GPU sürücülerinde Hyprland donanım
+# hızlandırmayla açılamayıp siyah ekranda kalırsa, oturumu bir kez yazılım
+# oluşturucuyla (pixman/llvmpipe) yeniden denemek.
+#
+# Normal (donanım hızlandırmalı) oturumlarda hiçbir ek ayar yapılmaz.
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tophos"
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+LOG="$STATE_DIR/session.log"
+
+# Çağıran oturumdan kalan değişkenleri temizle (SDDM ortamı).
+unset AQ_RENDERER WLR_RENDERER LIBGL_ALWAYS_SOFTWARE
+
+# Hyprland paketi üç ad sağlar: Hyprland, hyprland ve start-hyprland.
+# start-hyprland oturum ortamını (XDG_SESSION_TYPE vb.) kendisi hazırlar;
+# varsa onu kullan, yoksa ikiliyi doğrudan çağır.
+HYPR_BIN=""
+for cand in start-hyprland /usr/bin/Hyprland /usr/bin/hyprland; do
+    if command -v "$cand" >/dev/null 2>&1; then
+        HYPR_BIN=$cand
+        break
+    fi
+done
+
+if [ -z "$HYPR_BIN" ]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Hyprland ikilisi bulunamadı." >>"$LOG" 2>&1
+    echo "TophOS: Hyprland bulunamadı. 'hyprland' paketi kurulu mu?" >&2
+    exit 127
+fi
+
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Hyprland başlatılıyor ($HYPR_BIN, donanım)." >>"$LOG" 2>&1
+"$HYPR_BIN" "$@" >>"$LOG" 2>&1
+rc=$?
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Hyprland çıktı (kod $rc)." >>"$LOG" 2>&1
+
+# 0 = normal oturum kapatma. Yeniden deneme yalnızca hata varsa ve daha
+# önce yazılım oluşturucu denenmediyse yapılır.
+if [ "$rc" -ne 0 ] && [ "${TOPHOS_RENDER_FALLBACK:-0}" != "1" ]; then
+    export TOPHOS_RENDER_FALLBACK=1
+    export AQ_RENDERER=pixman
+    export WLR_RENDERER=pixman
+    export LIBGL_ALWAYS_SOFTWARE=1
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Donanım oluşturucu başarısız; yazılım oluşturucuyla yeniden deneniyor." >>"$LOG" 2>&1
+    exec "$HYPR_BIN" "$@"
+fi
+
+exit "$rc"

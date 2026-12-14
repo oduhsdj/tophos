@@ -16,8 +16,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Statik kontroller
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: Statik kontrol (shellcheck, luac, dosya ve izin denetimi)
+        run: |
+          set -Eeuo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}:/src" \
+            -w /src \
+            archlinux:latest \
+            bash -lc '
+              set -Eeuo pipefail
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman -Syu --noconfirm --needed archlinux-keyring shellcheck lua jq
+              chmod +x build.sh scripts/*.sh iso/airootfs/root/customize_airootfs.sh
+              chmod +x iso/airootfs/usr/local/bin/* iso/airootfs/usr/local/lib/tophos/*
+              ./scripts/lint.sh
+            '
+
   build:
     name: Arch ISO derle
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
@@ -48,6 +75,7 @@ jobs:
               pacman-key --populate archlinux
               pacman -Syu --noconfirm --needed archlinux-keyring archiso
               chmod +x build.sh scripts/*.sh iso/airootfs/root/customize_airootfs.sh
+              chmod +x iso/airootfs/usr/local/bin/* iso/airootfs/usr/local/lib/tophos/*
               ./build.sh
             '
           echo "==> Derleme çıktıları:"

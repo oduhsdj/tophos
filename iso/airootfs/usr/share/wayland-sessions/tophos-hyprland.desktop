@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=TophOS Hyprland
+Comment=TophOS varsayılan Hyprland oturumu (yazılım oluşturucu yedeği ile)
+Exec=/usr/local/bin/tophos-session
+Type=Application
+DesktopNames=Hyprland

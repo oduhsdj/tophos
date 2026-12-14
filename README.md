@@ -305,7 +305,11 @@ başarısız olduğunu günlükte gösterir:
    Hyprland
    ```
 
-5. openSUSE/VirtualBox'ta 3B hızlandırma sorun çıkarırsa VM ayarlarından
+5. TophOS oturum sarmalayıcısı (`tophos-session`) Hyprland donanım
+   oluşturucuyla açılamazsa oturumu bir kez yazılım oluşturucuyla
+   (pixman/llvmpipe) yeniden dener. Deneme günlüğü:
+   `~/.local/state/tophos/session.log`.
+6. openSUSE/VirtualBox'ta 3B hızlandırma sorun çıkarırsa VM ayarlarından
    `Görüntü → Grafik Denetleyicisi: VMSVGA` ve `3B Hızlandırma: Açık`
    seçebilirsin. `virtualbox-guest-utils` ISO'ya dahildir.
 

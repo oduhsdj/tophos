@@ -11,6 +11,8 @@
     "modules-right": ["tray", "pulseaudio", "network", "cpu", "memory", "battery", "custom/power"],
 
     "custom/tophos": {
+        "exec": "echo TophOS",
+        "interval": "once",
         "format": "  TophOS",
         "tooltip": "Arch tabanlı · Hyprland",
         "on-click": "wofi --show drun"
