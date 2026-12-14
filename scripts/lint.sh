@@ -48,7 +48,10 @@ for f in \
     iso/airootfs/usr/local/bin/tophos-installer \
     iso/airootfs/usr/local/bin/tophos-deploy-shell \
     iso/airootfs/usr/local/bin/tophos-welcome \
+    iso/airootfs/usr/local/bin/tophos-drivers \
     iso/airootfs/usr/local/lib/tophos/postinstall \
+    iso/airootfs/usr/local/lib/tophos/apply-display \
+    iso/airootfs/usr/share/tophos/shells/plain/skel/.config/hypr/display.lua \
     iso/airootfs/usr/share/tophos/wallpapers/tophos-dark.png; do
     [ -e "$f" ] || { echo "  EKSİK: $f"; fail=1; }
 done

@@ -12,18 +12,26 @@ hl.permission("/usr/(lib|libexec|lib64)/xdg-desktop-portal-hyprland", "screencop
 ------------------
 ---- MONITÖRLER ---
 ------------------
-hl.monitor({
-    output   = "",
-    mode     = "preferred",
-    position = "auto",
-    scale    = "auto",
-})
+-- Ekran ayarları kurulum sihirbazı tarafından ~/.config/hypr/display.lua
+-- dosyasına yazılır: çözünürlük, ölçek ve imleç boyutu. Dosya yoksa veya
+-- bozuksa Hyprland'ın otomatik (tercih edilen mod) davranışına düşülür.
+local __display_ok, __display = pcall(require, "display")
+if not __display_ok or type(__display) ~= "table" then
+    __display = { mode = "preferred", scale = "auto", cursor = 24 }
+    hl.monitor({
+        output   = "",
+        mode     = "preferred",
+        position = "auto",
+        scale    = "auto",
+    })
+end
 
 -------------------------------
 ---- ORTAM DEĞİŞKENLERİ -------
 -------------------------------
-hl.env("XCURSOR_SIZE", "24")
-hl.env("HYPRCURSOR_SIZE", "24")
+local __cursor = tostring(__display.cursor or 24)
+hl.env("XCURSOR_SIZE", __cursor)
+hl.env("HYPRCURSOR_SIZE", __cursor)
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
@@ -122,7 +130,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("waybar")
     hl.exec_cmd("mako")
     hl.exec_cmd("hypridle")
-    hl.exec_cmd("hyprpolkitagent")
+    -- Arch paketi ikiliyi /usr/bin altına koymaz; tam yolu kullan.
+    hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
     hl.exec_cmd("nm-applet --indicator")

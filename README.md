@@ -141,17 +141,61 @@ Grafik oturum açılamazsa `Ctrl+Alt+F2` ile canlı TTY'ye geçip
 2. Hostname, kullanıcı adı ve parola.
 3. Saat dilimi (bölge → şehir).
 4. Masaüstü seçimi.
-5. Kurulum özeti ve onay.
-6. Disk bölümlendirme:
+5. Ekran çözünürlüğü ve arayüz ölçeği (imleç boyutu dahil).
+6. Kurulum özeti ve onay.
+7. Disk bölümlendirme:
    - UEFI: 512 MiB ESP (FAT32) + kalan alan ext4 kök
    - BIOS: 1 MiB BIOS boot + kalan alan ext4 kök
-7. Canlı kök dosya sisteminin `rsync` ile hedefe kopyalanması.
-8. `arch-chroot` ile kullanıcı, saat dilimi, yerel ayarlar, initramfs,
-   GRUB ve servislerin yapılandırılması.
-9. Masaüstü seçiminin uygulanması.
-10. Yeniden başlatma.
+8. Canlı kök dosya sisteminin `rsync` ile hedefe kopyalanması.
+9. `arch-chroot` ile kullanıcı, saat dilimi, yerel ayarlar, donanım sürücüleri,
+   initramfs, GRUB ve servislerin yapılandırılması.
+10. Masaüstü seçiminin ve ekran ayarlarının uygulanması.
+11. Yeniden başlatma.
 
 Kurulum günlüğü: `/var/log/tophos-install.log`.
+
+## Ekran ayarları
+
+Kurulum sihirbazı çözünürlük ve arayüz ölçeğini sorar; seçim hem Hyprland'a
+hem de imleç boyutuna uygulanır:
+
+- `~/.config/hypr/display.lua` — Hyprland monitör kuralı ve imleç boyutu
+- `/etc/tophos/display.conf` — seçimin kalıcı kaydı
+
+Çözünürlük için **Otomatik** çoğu sistemde en doğru sonucu verir. Monitörün
+desteklemediği bir mod seçilirse Hyprland desteklenen en yakın moda döner.
+Ölçek `auto`, `1`, `1.25`, `1.5`, `1.75` veya `2` olabilir.
+
+Ayarları sonradan değiştirmek için `/etc/tophos/display.conf` dosyasını
+düzenleyip yeniden uygula:
+
+```bash
+sudo nano /etc/tophos/display.conf
+sudo /usr/local/lib/tophos/apply-display "$USER"
+```
+
+Hyprland açıkken `Super + Shift + R` ile yapılandırmayı yeniden yükle.
+
+## Donanım sürücüleri
+
+Kurulum sırasında internet varsa `tophos-drivers` otomatik çalışır:
+
+- **Firmware:** `linux-firmware`, `sof-firmware`, `alsa-ucm-conf`
+- **Intel:** `intel-media-driver`, `libva-intel-driver`
+- **AMD:** `mesa`, `vulkan-radeon`, `libva-mesa-driver`
+- **NVIDIA:** Turing ve üzeri için `nvidia-open`, eskiler için `nvidia`;
+  `modeset=1`, `fbdev=1`, initramfs modülleri ve çekirdek parametresi
+  otomatik yapılandırılır
+- **Sanal makine:** VirtualBox (`vboxservice`), VMware (`vmtoolsd`),
+  QEMU/KVM (`qemu-guest-agent`, `spice-vdagent`)
+
+Bir sürücü kurulamazsa kurulum durmaz; günlük: `/var/log/tophos-drivers.log`.
+Sonradan elle çalıştırmak için:
+
+```bash
+sudo tophos-drivers
+```
+
 
 ## Masaüstü kurulumu (kurulum sonrası)
 
@@ -212,8 +256,8 @@ Kişisel ayarlar: `~/.config/hypr/user.lua`
 │       ├── etc/                 # sistem yapılandırmaları
 │       ├── root/
 │       │   └── customize_airootfs.sh
-│       ├── usr/local/bin/       # tophos-* betikleri
-│       ├── usr/local/lib/tophos/# lib.sh, postinstall
+│       ├── usr/local/bin/       # tophos-* betikleri (installer, drivers, ...)
+│       ├── usr/local/lib/tophos/# lib.sh, postinstall, apply-display
 │       └── usr/share/tophos/    # marka, duvar kağıdı, masaüstü iskeleti
 ├── scripts/
 │   ├── build-in-container.sh
@@ -273,7 +317,9 @@ başarısız olduğunu günlükte gösterir:
   yapılan değişiklikler TophOS'u etkileyebilir.
 - Şifreleme (LUKS), LVM, btrfs alt birimleri ve çift önyükleme bu sürümde
   otomatik desteklenmez (tek disk, düz ext4).
-- NVIDIA kapalı kaynak sürücü otomatik kurulmaz; `nvidia-open` elle kurulabilir.
+- NVIDIA kapalı kaynak sürücü yalnızca kurulum sırasında internet varsa
+  otomatik kurulur; yoksa açık kaynak `nouveau` kullanılır. Sonradan elle:
+  `sudo tophos-drivers`.
 - ISO yalnızca x86_64 mimarisini hedefler.
 
 ## Lisans

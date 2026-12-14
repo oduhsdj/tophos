@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# TophOS — donanım sürücülerini ve firmware'ini kurar.
+#
+# Kurulum sırasında (chroot içinde) tophos-installer → postinstall tarafından
+# çağrılır. En iyi çaba (best effort) mantığıyla çalışır: bir sürücü
+# kurulamazsa kurulumu durdurmaz, durumu günlüğe yazar.
+#
+# Yaptıkları:
+#   • firmware, ses/codec ve tanılama paketleri
+#   • GPU satıcısına göre Mesa / Vulkan / VA-API / NVIDIA sürücüleri
+#   • NVIDIA için modeset + initramfs drop-in + kernel parametresi
+#   • Sanal makine konuk araçları (VirtualBox, VMware, QEMU/KVM)
+#
+# Elle çalıştırma: sudo tophos-drivers
+set -uo pipefail
+
+LOG=/var/log/tophos-drivers.log
+mkdir -p /var/lib/tophos 2>/dev/null || true
+: >>"$LOG" 2>/dev/null || LOG=/tmp/tophos-drivers.log
+
+log() {
+    local line
+    line="[$(date '+%H:%M:%S')] $*"
+    printf '%s\n' "$line" | tee -a "$LOG" >&2
+}
+
+ONLINE="${TOPHOS_ONLINE:-0}"
+if [ "$ONLINE" != "1" ] \
+    && curl -fsSL --max-time 8 https://geo.mirror.pkgbuild.com/ >/dev/null 2>&1; then
+    ONLINE=1
+fi
+if [ "$ONLINE" != "1" ] \
+    && curl -fsSL --max-time 8 https://archlinux.org/ >/dev/null 2>&1; then
+    ONLINE=1
+fi
+
+log "TophOS sürücü adımı başladı (çevrimiçi: $ONLINE)"
+
+# --- Paket kurulumu (hataya dayanıklı) ----------------------------------
+pm_install() {
+    [ "$#" -gt 0 ] || return 0
+    if [ "$ONLINE" != "1" ]; then
+        log "Çevrimdışı: atlandı → $*"
+        return 1
+    fi
+    local rc=0
+    pacman -S --needed --noconfirm --disable-download-timeout "$@" >>"$LOG" 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        log "İlk deneme başarısız (kod $rc); paket listesi yenilenip yeniden denenecek → $*"
+        pacman -Sy --noconfirm --disable-download-timeout >>"$LOG" 2>&1 || true
+        rc=0
+        pacman -S --needed --noconfirm --disable-download-timeout "$@" >>"$LOG" 2>&1 || rc=$?
+    fi
+    if [ "$rc" -eq 0 ]; then
+        log "Kuruldu → $*"
+        return 0
+    fi
+    log "UYARI: kurulamadı (kod $rc) → $*"
+    return 1
+}
+
+# --- Donanım tespiti (sysfs; pciutils gerekmez) --------------------------
+display_pci_ids() {
+    local dev class vendor device
+    for dev in /sys/bus/pci/devices/*; do
+        [ -r "$dev/class" ] || continue
+        class=$(cat "$dev/class" 2>/dev/null) || continue
+        case "$class" in
+            0x0300*|0x0302*|0x0380*) ;;
+            *) continue ;;
+        esac
+        vendor=$(cat "$dev/vendor" 2>/dev/null) || continue
+        device=$(cat "$dev/device" 2>/dev/null) || continue
+        printf '%s %s\n' "$vendor" "$device"
+    done
+}
+
+GPU_LIST=$(display_pci_ids)
+if [ -n "$GPU_LIST" ]; then
+    log "Grafik aygıtları (vendor device): $(printf '%s' "$GPU_LIST" | tr '\n' ';')"
+else
+    log "Grafik aygıtı tespit edilemedi."
+fi
+
+has_gpu_vendor() {
+    [ -n "$GPU_LIST" ] && printf '%s\n' "$GPU_LIST" | awk -v v="$1" '$1 == v { found = 1 } END { exit found ? 0 : 1 }'
+}
+
+nvidia_open_supported() {
+    local v d n old=0
+    while read -r v d; do
+        [ "$v" = "0x10de" ] || continue
+        n=$((d))
+        if [ "$n" -lt $((0x1e00)) ]; then
+            old=1
+        fi
+    done <<<"$GPU_LIST"
+    [ "$old" -eq 0 ]
+}
+
+VIRT=$(systemd-detect-virt --vm 2>/dev/null || true)
+log "Sanal makine türü: ${VIRT:-yok}"
+
+enable_unit() {
+    systemctl enable "$1" >>"$LOG" 2>&1 || log "UYARI: $1 etkinleştirilemedi"
+}
+
+# --- 1) Temel firmware ve tanılama --------------------------------------
+pm_install linux-firmware sof-firmware alsa-ucm-conf pciutils usbutils \
+    libva-utils vulkan-tools mesa libglvnd vulkan-icd-loader vulkan-mesa-layers \
+    || true
+
+# --- 2) Sanal makine konuk araçları -------------------------------------
+case "$VIRT" in
+    oracle)
+        log "VirtualBox konuk araçları hazırlanıyor..."
+        pm_install virtualbox-guest-utils || true
+        if pacman -Qq virtualbox-guest-utils >/dev/null 2>&1; then
+            enable_unit vboxservice.service
+        fi
+        ;;
+    vmware)
+        log "VMware konuk araçları hazırlanıyor..."
+        pm_install open-vm-tools || true
+        if pacman -Qq open-vm-tools >/dev/null 2>&1; then
+            enable_unit vmtoolsd.service
+        fi
+        ;;
+    kvm|qemu)
+        log "QEMU/KVM konuk araçları hazırlanıyor..."
+        pm_install qemu-guest-agent spice-vdagent || true
+        pacman -Qq qemu-guest-agent >/dev/null 2>&1 && enable_unit qemu-guest-agent.service
+        pacman -Qq spice-vdagent >/dev/null 2>&1 && enable_unit spice-vdagentd.service
+        ;;
+    microsoft)
+        log "Hyper-V algılandı; çekirdek modülleri yerleşik, ek paket gerekmiyor."
+        ;;
+    *)
+        ;;
+esac
+
+# --- 3) Intel ------------------------------------------------------------
+if has_gpu_vendor 0x8086; then
+    log "Intel grafik algılandı."
+    pm_install intel-media-driver libva-intel-driver || true
+fi
+
+# --- 4) AMD --------------------------------------------------------------
+if has_gpu_vendor 0x1002; then
+    log "AMD grafik algılandı."
+    pm_install mesa vulkan-radeon || true
+fi
+
+# --- 5) NVIDIA -----------------------------------------------------------
+if has_gpu_vendor 0x10de; then
+    log "NVIDIA grafik algılandı."
+    NVIDIA_OK=0
+    if nvidia_open_supported; then
+        log "Turing veya daha yeni GPU: nvidia-open denenecek."
+        if pm_install nvidia-open nvidia-utils; then
+            NVIDIA_OK=1
+        elif pm_install nvidia nvidia-utils; then
+            NVIDIA_OK=1
+        fi
+    else
+        log "Eski NVIDIA GPU: nvidia (proprietary) denenecek."
+        if pm_install nvidia nvidia-utils; then
+            NVIDIA_OK=1
+        elif pm_install nvidia-open nvidia-utils; then
+            NVIDIA_OK=1
+        fi
+    fi
+
+    if [ "$NVIDIA_OK" = "1" ]; then
+        # İsteğe bağlı yardımcılar; başarısızlık önemli değil.
+        pm_install nvidia-settings nvidia-prime libva-nvidia-driver || true
+
+        log "NVIDIA modeset yapılandırılıyor..."
+        install -d -m 755 /etc/modprobe.d /etc/mkinitcpio.conf.d /etc/tophos
+        cat >/etc/modprobe.d/nvidia.conf <<'EOF'
+# TophOS — NVIDIA Wayland/modeset ayarları
+options nvidia_drm modeset=1 fbdev=1
+options nvidia NVreg_PreserveVideoMemoryAllocations=1
+EOF
+        printf 'MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)\n' \
+            >/etc/mkinitcpio.conf.d/10-nvidia.conf
+        if ! grep -qx 'nvidia_drm.modeset=1' /etc/tophos/kernel-params 2>/dev/null; then
+            printf 'nvidia_drm.modeset=1\n' >>/etc/tophos/kernel-params
+        fi
+        enable_unit nvidia-suspend.service
+        enable_unit nvidia-hibernate.service
+        enable_unit nvidia-resume.service
+        log "NVIDIA yapılandırması tamam (modeset=1, fbdev=1)."
+    else
+        log "NVIDIA sürücüsü kurulamadı; açık kaynak nouveau sürücüsü kullanılacak."
+    fi
+fi
+
+# --- 6) Özet ------------------------------------------------------------
+{
+    printf 'tarih=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+    printf 'cevrimici=%s\n' "$ONLINE"
+    printf 'sanal_makine=%s\n' "${VIRT:-yok}"
+    printf 'gpular=%s\n' "$(printf '%s' "$GPU_LIST" | tr '\n' ' ')"
+} >/var/lib/tophos/drivers-done
+
+log "Sürücü adımı tamamlandı. Ayrıntılar: $LOG"
+# Kurulumu asla bu adım yüzünden durdurma.
+exit 0

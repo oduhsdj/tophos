@@ -56,7 +56,8 @@ drop_backup() {
     rm -rf "$BACKUP_DIR"
 }
 
-rm -f /tmp/tophos-pending.started
+# Kilit dosyası cleanup() içinde silinir; burada ERKEN silinmemeli.
+# Aksi halde uzun süren AUR kurulumu sırasında ikinci bir kurulum başlar.
 cleanup() {
     if [ "$SUCCESS" -eq 0 ]; then
         restore_plain_config || true
@@ -93,11 +94,21 @@ ensure_yay() {
     tophos_log "yay kuruldu."
 }
 
+# Caelestia/end-4 kendi yapılandırmasını getirir. Geride kalan Lua tabanlı
+# düz yapılandırma (hyprland.lua) Hyprland tarafından öncelikli bulunup yeni
+# masaüstünü gölgeleyebilir. Yedek alındıktan sonra bu dosyaları kaldır.
+strip_plain_lua_config() {
+    rm -f "$CONFIG_DIR/hypr/hyprland.lua" \
+          "$CONFIG_DIR/hypr/display.lua" \
+          "$CONFIG_DIR/hypr/user.lua"
+}
+
 deploy_caelestia() {
     tophos_online || tophos_die "Caelestia kurulumu için internet bağlantısı gerekli."
     pacman -S --needed --noconfirm base-devel git >/dev/null
     ensure_yay
     backup_plain_config
+    strip_plain_lua_config
     tophos_log "caelestia-cli AUR'dan kuruluyor..."
     if ! run_as_user "$USER_NAME" '
         yay -S --needed --noconfirm caelestia-cli
@@ -123,6 +134,7 @@ deploy_end4() {
     pacman -S --needed --noconfirm base-devel git >/dev/null
     ensure_yay
     backup_plain_config
+    strip_plain_lua_config
     tophos_log "end-4 dots-hyprland indiriliyor..."
     if ! run_as_user "$USER_NAME" '
         rm -rf /tmp/tophos-dots-hyprland
@@ -145,6 +157,13 @@ case "$CHOICE" in
     caelestia) deploy_caelestia ;;
     end4)      deploy_end4 ;;
 esac
+
+# Kurulumda seçilen ekran ayarlarını yeni masaüstü yapılandırmasına uygula.
+# (Caelestia/end-4 kendi hypr yapılandırmasını getirir; ayarlar korunmalı.)
+if [ -r /etc/tophos/display.conf ] && [ -x /usr/local/lib/tophos/apply-display ]; then
+    /usr/local/lib/tophos/apply-display "$USER_NAME" \
+        || tophos_log "UYARI: Ekran ayarları yeni masaüstüne uygulanamadı."
+fi
 
 SUCCESS=1
 tophos_write_desktop_marker "$CHOICE" "$USER_NAME"

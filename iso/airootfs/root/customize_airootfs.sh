@@ -55,7 +55,8 @@ systemctl set-default graphical.target
 fc-cache -f >/dev/null 2>&1 || true
 
 # --- İzinler ---
-chmod 755 /usr/local/bin/tophos-* /usr/local/lib/tophos/postinstall 2>/dev/null || true
+chmod 755 /usr/local/bin/tophos-* 2>/dev/null || true
+chmod 755 /usr/local/lib/tophos/postinstall /usr/local/lib/tophos/apply-display 2>/dev/null || true
 chmod 755 /usr/local/lib/tophos/lib.sh 2>/dev/null || true
 chmod 440 /etc/sudoers.d/10-toph-live /etc/sudoers.d/10-wheel 2>/dev/null || true
 

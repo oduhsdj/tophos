@@ -22,4 +22,4 @@ exec "$ENGINE" run --rm -it \
     -v "$ROOT:/build" \
     -w /build \
     archlinux:latest \
-    bash -lc 'pacman -Sy --noconfirm archiso && ./build.sh "$@"' -- "$@"
+    bash -lc 'pacman -Syu --needed --noconfirm archiso && ./build.sh "$@"' -- "$@"

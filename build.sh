@@ -32,8 +32,12 @@ while [ $# -gt 0 ]; do
     case "$1" in
         -c|--clean) DO_CLEAN=1; shift ;;
         -k|--keep) KEEP_WORK=1; shift ;;
-        -o|--out) OUT=$2; shift 2 ;;
-        -w|--work) WORK=$2; shift 2 ;;
+        -o|--out)
+            [ $# -ge 2 ] || { echo "-o/--out için dizin gerekli." >&2; exit 1; }
+            OUT=$2; shift 2 ;;
+        -w|--work)
+            [ $# -ge 2 ] || { echo "-w/--work için dizin gerekli." >&2; exit 1; }
+            WORK=$2; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Bilinmeyen seçenek: $1" >&2; usage; exit 1 ;;
     esac
@@ -99,4 +103,6 @@ if command -v sha256sum >/dev/null; then
         name=$(basename "$iso")
         ( cd "$OUT" && sha256sum "$name" | tee "$name.sha256" )
     done
+else
+    echo "UYARI: sha256sum bulunamadı; checksum üretilemedi." >&2
 fi

@@ -77,7 +77,13 @@ jobs:
             exit 1
           fi
 
-          cp out/*.sha256 artifact/ 2>/dev/null || true
+          shopt -s nullglob
+          shas=(out/*.sha256)
+          if [ "${#shas[@]}" -eq 0 ]; then
+            echo "HATA: .sha256 dosyası üretilmemiş; artifact bütünlük doğrulaması yapılamaz." >&2
+            exit 1
+          fi
+          cp "${shas[@]}" artifact/
 
           cat > artifact/BIRLESTIR.txt <<'EOF'
           TophOS ISO parçalarını birleştirme

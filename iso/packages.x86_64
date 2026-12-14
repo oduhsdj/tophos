@@ -85,7 +85,12 @@ vulkan-icd-loader
 vulkan-mesa-layers
 vulkan-radeon
 vulkan-intel
-libva-mesa-driver
+intel-media-driver
+libva-utils
+vulkan-tools
+# --- Donanım tespiti ---
+pciutils
+usbutils
 
 # --- Masaüstü: Hyprland ---
 hyprland

@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# TophOS — /etc/tophos/display.conf içindeki ekran ayarlarını kullanıcının
+# Hyprland yapılandırmasına uygular (çözünürlük, ölçek, imleç boyutu).
+#
+# Kullanım: tophos-display-apply <kullanıcı>
+# Hem kurulum sırasında (chroot) hem de masaüstü kurulumundan sonra çalışır.
+set -euo pipefail
+
+CONF=/etc/tophos/display.conf
+USER_NAME=${1:-}
+
+if [ -z "$USER_NAME" ]; then
+    echo "Kullanım: tophos-display-apply <kullanıcı>" >&2
+    exit 64
+fi
+
+getent passwd "$USER_NAME" >/dev/null 2>&1 || {
+    echo "Kullanıcı bulunamadı: $USER_NAME" >&2
+    exit 1
+}
+
+HOME_DIR=$(getent passwd "$USER_NAME" | cut -d: -f6)
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || {
+    echo "Ev dizini bulunamadı: $USER_NAME" >&2
+    exit 1
+}
+
+RES="auto"
+SCALE="auto"
+
+if [ -r "$CONF" ]; then
+    # shellcheck source=/dev/null
+    . "$CONF"
+    RES=${TOPHOS_RESOLUTION:-auto}
+    SCALE=${TOPHOS_SCALE:-auto}
+fi
+
+# --- Doğrulama ----------------------------------------------------------
+case "$RES" in
+    ""|auto|preferred) RES="preferred" ;;
+    highrr|highres)    ;;
+    [0-9]*x[0-9]*)
+        # WxH veya WxH@Hz biçimi (Hyprland mode sözdizimi).
+        if ! printf '%s' "$RES" | grep -Eq '^[0-9]{3,5}x[0-9]{3,5}(@[0-9]+(\.[0-9]+)?)?$'; then
+            echo "Geçersiz çözünürlük, otomatiğe dönülüyor: $RES" >&2
+            RES="preferred"
+        fi
+        ;;
+    *)
+        echo "Geçersiz çözünürlük, otomatiğe dönülüyor: $RES" >&2
+        RES="preferred"
+        ;;
+esac
+
+case "$SCALE" in
+    ""|auto) SCALE="auto" ;;
+esac
+if [ "$SCALE" != "auto" ]; then
+    if ! printf '%s' "$SCALE" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+        echo "Geçersiz ölçek, otomatiğe dönülüyor: $SCALE" >&2
+        SCALE="auto"
+    elif ! awk -v s="$SCALE" 'BEGIN { exit (s >= 0.25) ? 0 : 1 }'; then
+        echo "Ölçek çok küçük, otomatiğe dönülüyor: $SCALE" >&2
+        SCALE="auto"
+    fi
+fi
+
+# İmleç boyutu: 24 px temel alınır, ölçekle büyütülür (16–96 arası).
+if [ "$SCALE" = "auto" ]; then
+    CURSOR=24
+else
+    CURSOR=$(awk -v s="$SCALE" 'BEGIN { c = int(24 * s + 0.5); if (c < 16) c = 16; if (c > 96) c = 96; print c }')
+fi
+
+HYPR_DIR="$HOME_DIR/.config/hypr"
+install -d -m 755 "$HYPR_DIR"
+
+# --- Lua yapılandırması (TophOS varsayılanı) ----------------------------
+cat >"$HYPR_DIR/display.lua" <<EOF
+-- TophOS ekran ayarları — tophos-display-apply tarafından yazıldı.
+-- Kaynak ayarlar: /etc/tophos/display.conf
+local display = {
+    mode   = "$RES",
+    scale  = "$SCALE",
+    cursor = $CURSOR,
+}
+
+hl.monitor({
+    output   = "",
+    mode     = display.mode,
+    position = "auto",
+    scale    = display.scale,
+})
+
+hl.env("XCURSOR_SIZE", "$CURSOR")
+hl.env("HYPRCURSOR_SIZE", "$CURSOR")
+
+return display
+EOF
+
+# Lua tabanlı yapılandırmalarda display.lua'nın yüklenmesini garanti et.
+if [ -f "$HYPR_DIR/hyprland.lua" ] && ! grep -qE 'require[[:space:]]*[,(][[:space:]]*"display"' "$HYPR_DIR/hyprland.lua"; then
+    printf '\n-- TophOS ekran ayarları (otomatik eklendi)\npcall(require, "display")\n' >>"$HYPR_DIR/hyprland.lua"
+fi
+
+# Klasik (hyprland.conf) yapılandırmalar için eşdeğer ayarlar.
+if [ -f "$HYPR_DIR/hyprland.conf" ] && [ ! -f "$HYPR_DIR/hyprland.lua" ]; then
+    CLASSIC="$HYPR_DIR/tophos-display.conf"
+    {
+        printf '# TophOS ekran ayarları — tophos-display-apply tarafından yazıldı.\n'
+        printf 'monitor = ,%s,auto,%s\n' "$RES" "$SCALE"
+        printf 'env = XCURSOR_SIZE,%s\n' "$CURSOR"
+        printf 'env = HYPRCURSOR_SIZE,%s\n' "$CURSOR"
+    } >"$CLASSIC"
+    if ! grep -q 'tophos-display.conf' "$HYPR_DIR/hyprland.conf"; then
+        printf '\n# TophOS ekran ayarları (otomatik eklendi)\nsource = %s\n' "$CLASSIC" >>"$HYPR_DIR/hyprland.conf"
+    fi
+fi
+
+chown -R "$USER_NAME:$USER_NAME" "$HYPR_DIR" 2>/dev/null || true
+echo "Ekran ayarları uygulandı: $USER_NAME → $RES, ölçek $SCALE, imleç ${CURSOR}px"

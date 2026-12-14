@@ -4,6 +4,10 @@
 *.iso
 *.iso.sha256
 
+# CI artifact indirmeleri
+/tophos-artifact.zip
+/part.*
+
 # Python
 __pycache__/
 *.pyc

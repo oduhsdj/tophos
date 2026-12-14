@@ -32,6 +32,8 @@ file_permissions=(
   ["/usr/local/bin/tophos-pending-setup"]="0:0:755"
   ["/usr/local/bin/tophos-pending-run"]="0:0:755"
   ["/usr/local/bin/tophos-power"]="0:0:755"
+  ["/usr/local/bin/tophos-drivers"]="0:0:755"
   ["/usr/local/lib/tophos/postinstall"]="0:0:755"
   ["/usr/local/lib/tophos/lib.sh"]="0:0:755"
+  ["/usr/local/lib/tophos/apply-display"]="0:0:755"
 )

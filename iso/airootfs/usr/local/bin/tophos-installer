@@ -66,7 +66,7 @@ warn() { dialog --backtitle "$BACKTITLE" --ok-label "Anladım" --msgbox "$1" "$(
 yesno(){ dialog --backtitle "$BACKTITLE" --yes-label "Evet" --no-label "Hayır" --yesno "$1" "$(fit_h "${2:-12}")" "$(fit_w "${3:-72}")"; }
 
 on_cancel() { log "Kullanıcı kurulumu iptal etti."; clear; exit 0; }
-trap on_cancel INT TERM
+trap on_cancel INT TERM HUP
 
 # --- Hoş geldin ---------------------------------------------------------
 dialog --backtitle "$BACKTITLE" --title " TophOS " --ok-label "Kuruluma Başla" --msgbox "\
@@ -192,16 +192,17 @@ DESKTOP=$(dialog --stdout --backtitle "$BACKTITLE" --title " Masaüstü " \
     end4      "end-4 dots (illogical-impulse) — önerilen, internet gerektirir" on) || on_cancel
 log "Masaüstü seçimi: $DESKTOP"
 
+ONLINE=0
+if curl -fsSL --max-time 8 https://archlinux.org/ >/dev/null 2>&1; then
+    ONLINE=1
+fi
+
 if [[ "$DESKTOP" == "caelestia" || "$DESKTOP" == "end4" ]]; then
-    if curl -fsSL --max-time 8 https://archlinux.org/ >/dev/null 2>&1; then
-        ONLINE=1
-        warn "İnternet bağlantısı algılandı.\n\nTophOS Hyprland tabanı şimdi kurulacak. Seçtiğin masaüstü ise ilk oturum açılışında otomatik olarak AUR üzerinden kurulacak.\n\nBu yaklaşım, kurulumun internete bağımlı olmadan tamamlanmasını sağlar. İlk açılışta 5–30 dakika sürebilir." 15 78
+    if [ "$ONLINE" = "1" ]; then
+        warn "İnternet bağlantısı algılandı.\n\nTophOS Hyprland tabanı şimdi kurulacak. Seçtiğin masaüstü ise ilk oturum açılışında otomatik olarak AUR üzerinden kurulacak.\n\nBu yaklaşım, kurulumun internete bağımlı olmadan tamamlanmasını sağlar. İlk açılışta 5–30 dakika sürebilir.\n\nKurulum sırasında donanım sürücüleri de (GPU, firmware, VM konuk araçları) internetten kurulacak." 18 78
     else
-        ONLINE=0
-        warn "İnternet bağlantısı yok gibi görünüyor.\n\nTophOS Hyprland tabanı şimdi kurulacak. Seçtiğin masaüstü, ilk oturumda internet sağlandığında otomatik kurulacak.\n\nİstersen daha sonra şu komutla da kurabilirsin:\n  sudo tophos-deploy-shell $DESKTOP $USERNAME" 15 78
+        warn "İnternet bağlantısı yok gibi görünüyor.\n\nTophOS Hyprland tabanı şimdi kurulacak. Seçtiğin masaüstü, ilk oturumda internet sağlandığında otomatik kurulacak.\n\nİstersen daha sonra şu komutla da kurabilirsin:\n  sudo tophos-deploy-shell $DESKTOP $USERNAME\n\nSürücüler de internet olmadığı için ISO'daki hazır sürümlerle sınırlı kalacak." 18 78
     fi
-else
-    ONLINE=0
 fi
 
 UEFI=0
@@ -211,11 +212,61 @@ if [ -d /sys/firmware/efi ]; then
     BOOTMODE="UEFI (GRUB)"
 fi
 
+# --- Ekran ayarları -----------------------------------------------------
+# Canlı ortamın DRM konektörlerinde listelenen en yüksek çözünürlüğü bul.
+detect_max_resolution() {
+    local f w h px best="" best_px=0
+    for f in /sys/class/drm/card*-*/modes; do
+        [ -r "$f" ] || continue
+        while read -r w h _; do
+            case "$w" in ''|*[!0-9]*) continue ;; esac
+            case "$h" in ''|*[!0-9]*) continue ;; esac
+            px=$((w * h))
+            if [ "$px" -gt "$best_px" ]; then
+                best_px=$px
+                best="${w}x${h}"
+            fi
+        done <"$f"
+    done
+    printf '%s' "$best"
+}
+
+LIVE_RES=$(detect_max_resolution)
+res_args=(auto "Otomatik — monitörün tercih ettiği çözünürlük")
+if [ -n "$LIVE_RES" ]; then
+    res_args+=("$LIVE_RES" "$LIVE_RES — bu ekranda algılanan en yüksek")
+fi
+for res in 3840x2160 2560x1440 1920x1080 1600x900 1366x768 1280x720 1024x768; do
+    [ "$res" = "$LIVE_RES" ] && continue
+    res_args+=("$res" "$res")
+done
+
+RESOLUTION=$(dialog --stdout --backtitle "$BACKTITLE" --title " Ekran Çözünürlüğü " \
+    --default-item "auto" \
+    --menu "Kurulacak sistemin varsayılan çözünürlüğünü seç.\n\nMonitörün desteklemediği bir mod seçilirse Hyprland desteklenen en yakın moda döner.\n\nÖneri: \"Otomatik\" çoğu sistemde en doğru sonucu verir." \
+    "$(fit_h 22)" "$(fit_w 78)" 12 "${res_args[@]}") || on_cancel
+
+SCALE=$(dialog --stdout --backtitle "$BACKTITLE" --title " Arayüz Ölçeği " \
+    --default-item "auto" \
+    --menu "Arayüz, yazılar ve imlecin ne kadar büyük görüneceğini seç.\n\n1080p için 1 (veya Otomatik), 4K için 1.5–2 uygundur." \
+    "$(fit_h 18)" "$(fit_w 74)" 8 \
+    auto "Otomatik — monitörün DPI değerine göre" \
+    1    "%100 — normal" \
+    1.25 "%125 — biraz büyük" \
+    1.5  "%150 — büyük" \
+    1.75 "%175" \
+    2    "%200 — çok büyük") || on_cancel
+log "Ekran ayarları: $RESOLUTION / ölçek $SCALE"
+
 DESKTOP_LABEL="TophOS Hyprland"
 [ "$DESKTOP" = "caelestia" ] && DESKTOP_LABEL="Caelestia Shell"
 [ "$DESKTOP" = "end4" ] && DESKTOP_LABEL="end-4 dots (illogical-impulse)"
 ONLINE_LABEL="Hayır"
 [ "$ONLINE" = "1" ] && ONLINE_LABEL="Evet"
+RES_LABEL="$RESOLUTION"
+[ "$RESOLUTION" = "auto" ] && RES_LABEL="Otomatik"
+SCALE_LABEL="$SCALE"
+[ "$SCALE" = "auto" ] && SCALE_LABEL="Otomatik"
 
 yesno "Kurulum özeti\n\n\
   Disk        : $DISK\n\
@@ -224,9 +275,11 @@ yesno "Kurulum özeti\n\n\
   Kullanıcı   : $USERNAME\n\
   Saat dilimi : $TZ_VALUE\n\
   Masaüstü    : $DESKTOP_LABEL\n\
+  Çözünürlük  : $RES_LABEL\n\
+  Ölçek       : $SCALE_LABEL\n\
   İnternet    : $ONLINE_LABEL\n\n\
 DİKKAT: $DISK üzerindeki tüm veriler silinecek.\n\
-Kuruluma başlansın mı?" "$(fit_h 24)" "$(fit_w 76)" || on_cancel
+Kuruluma başlansın mı?" "$(fit_h 26)" "$(fit_w 76)" || on_cancel
 
 # --- Yardımcılar --------------------------------------------------------
 partname() {
@@ -355,16 +408,39 @@ install_system() {
     fi
 
     echo "==> [6/8] Hedef sistem yapılandırılıyor (kullanıcı, önyükleyici, servisler)..."
-    arch-chroot /mnt env \
-        TOPHOS_USER="$USERNAME" \
-        TOPHOS_PASS_B64="$PASS_B64" \
-        TOPHOS_HOSTNAME="$HOSTNAME" \
-        TOPHOS_TZ="$TZ_VALUE" \
-        TOPHOS_DESKTOP="$DESKTOP" \
-        TOPHOS_ONLINE="$ONLINE" \
-        TOPHOS_DISK="$DISK" \
-        TOPHOS_UEFI="$UEFI" \
-        /usr/local/lib/tophos/postinstall
+    install -d -m 755 /mnt/dev/pts /mnt/dev/shm
+    local chroot_rc=0
+    chroot_postinstall() {
+        local mode=$1
+        arch-chroot $mode /mnt env \
+            TOPHOS_USER="$USERNAME" \
+            TOPHOS_PASS_B64="$PASS_B64" \
+            TOPHOS_HOSTNAME="$HOSTNAME" \
+            TOPHOS_TZ="$TZ_VALUE" \
+            TOPHOS_DESKTOP="$DESKTOP" \
+            TOPHOS_ONLINE="$ONLINE" \
+            TOPHOS_RESOLUTION="$RESOLUTION" \
+            TOPHOS_SCALE="$SCALE" \
+            TOPHOS_DISK="$DISK" \
+            TOPHOS_UEFI="$UEFI" \
+            /usr/local/lib/tophos/postinstall
+    }
+
+    chroot_postinstall "" || chroot_rc=$?
+    if [ "$chroot_rc" -ne 0 ]; then
+        echo "UYARI: arch-chroot başarısız oldu (kod $chroot_rc)."
+        echo "        systemd tabanlı arch-chroot -S modu deneniyor..."
+        # -S modu (systemd-run + RootDirectory) bağlama sorunlarını atlar.
+        # Postinstall betiği büyük ölçüde tekrar çalıştırılabilir.
+        chroot_rc=0
+        chroot_postinstall "-S" || chroot_rc=$?
+        if [ "$chroot_rc" -ne 0 ]; then
+            echo "HATA: Hedef sistem yapılandırılamadı (kod $chroot_rc)."
+            echo "      Kurulum günlüğü: $LOG"
+            return 1
+        fi
+        echo "        arch-chroot -S ile yapılandırma tamamlandı."
+    fi
 
     echo "==> [7/8] Son temizlik"
     rm -f /mnt/etc/sudoers.d/99-tophos-temp
@@ -388,6 +464,8 @@ set -e
 RC=$(cat "$STATUS_FILE" 2>/dev/null || echo 1)
 if [ "$RC" != "0" ]; then
     log "Kurulum başarısız (rc=$RC)"
+    # Diski bağlı bırakma: aksi halde tekrar denemede "device busy" olur.
+    umount -R /mnt 2>/dev/null || true
     tail -n 300 "$LOG" 2>/dev/null > /tmp/tophos-install-fail.log || true
     dialog --backtitle "$BACKTITLE" --title " Kurulum Başarısız " --ok-label "Kapat" \
         --textbox /tmp/tophos-install-fail.log "$(fit_h 26)" "$(fit_w 100)"

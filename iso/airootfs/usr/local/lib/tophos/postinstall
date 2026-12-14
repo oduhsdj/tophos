@@ -15,6 +15,8 @@ trap 'tophos_log "Kurulum sonrası betik hata verdi (satır $LINENO)."' ERR
 : "${TOPHOS_DISK:?TOPHOS_DISK tanımlı değil}"
 : "${TOPHOS_UEFI:=0}"
 : "${TOPHOS_ONLINE:=0}"
+: "${TOPHOS_RESOLUTION:=auto}"
+: "${TOPHOS_SCALE:=auto}"
 
 TOPHOS_PASS=$(printf '%s' "${TOPHOS_PASS_B64:-}" | base64 -d)
 [ -n "$TOPHOS_PASS" ] || tophos_die "Boş parola kabul edilmez."
@@ -24,6 +26,7 @@ tophos_log "Hedef sistem yapılandırılıyor: $TOPHOS_USER@$TOPHOS_HOSTNAME"
 ###############  Canlı ortam izlerini temizle  ###############
 tophos_log "Canlı ISO izleri temizleniyor..."
 rm -f /etc/tophos/live /etc/tophos/session.lua
+rm -f /etc/tophos/kernel-params /etc/tophos/display.conf
 rm -f /etc/sudoers.d/10-toph-live
 rm -f /etc/sddm.conf.d/10-tophos-live.conf
 rm -f /etc/mkinitcpio.conf.d/archiso.conf
@@ -102,8 +105,16 @@ chown -R "$TOPHOS_USER:$TOPHOS_USER" "$USER_HOME"
 
 ###############  Servisler  ###############
 tophos_log "Servisler etkinleştiriliyor..."
-systemctl enable sddm.service NetworkManager.service bluetooth.service fstrim.timer >/dev/null
-systemctl enable vboxservice.service >/dev/null 2>&1 || true
+for unit in sddm.service NetworkManager.service bluetooth.service fstrim.timer \
+    cups.socket avahi-daemon.service systemd-timesyncd.service; do
+    if ! systemctl enable "$unit" >/dev/null 2>&1; then
+        tophos_log "UYARI: $unit etkinleştirilemedi (paket eksik olabilir)."
+    fi
+done
+# Sanal makine konuk servisleri: yalnızca ilgili paket/servis varsa etkinleşir.
+for unit in vboxservice.service qemu-guest-agent.service spice-vdagentd.service vmtoolsd.service; do
+    systemctl enable "$unit" >/dev/null 2>&1 || true
+done
 systemctl set-default graphical.target
 # Grafik oturum açılmazsa Ctrl+Alt+F2 ile kurtarma TTY'sine düşülebilsin.
 systemctl enable getty@tty2.service >/dev/null 2>&1 || true
@@ -111,7 +122,20 @@ systemd-machine-id-setup >/dev/null 2>&1 || true
 install -d /var/lib/dbus
 ln -sf /etc/machine-id /var/lib/dbus/machine-id
 
+###############  Donanım sürücüleri  ###############
+# GPU satıcısı, firmware ve sanal makine konuk araçları. Bu adım çevrimiçi
+# olduğunda ek sürücüleri kurar; başarısız olsa bile kurulum devam eder.
+tophos_log "Donanım sürücüleri hazırlanıyor (çevrimiçi: $TOPHOS_ONLINE)..."
+if [ -x /usr/local/bin/tophos-drivers ]; then
+    TOPHOS_ONLINE="$TOPHOS_ONLINE" /usr/local/bin/tophos-drivers \
+        || tophos_log "UYARI: Sürücü adımı hata verdi; kurulum sürüyor."
+else
+    tophos_log "UYARI: tophos-drivers bulunamadı; sürücü adımı atlandı."
+fi
+
 ###############  Initramfs  ###############
+# Sürücü adımı mkinitcpio drop-in dosyası yazmış olabilir; bu yüzden initramfs
+# sürücülerden SONRA oluşturulur.
 tophos_log "initramfs oluşturuluyor..."
 mkinitcpio -P
 
@@ -124,9 +148,21 @@ sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=5/' /etc/default/grub
 sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' /etc/default/grub
 grep -q '^GRUB_TIMEOUT_STYLE=' /etc/default/grub \
     || echo 'GRUB_TIMEOUT_STYLE=menu' >>/etc/default/grub
-sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"/' /etc/default/grub
+# Sürücü adımının eklediği çekirdek parametreleri (ör. nvidia_drm.modeset=1)
+# varsa önyükleme satırına ekle.
+EXTRA_KPARAMS=""
+if [ -s /etc/tophos/kernel-params ]; then
+    EXTRA_KPARAMS=$(tr '\n' ' ' </etc/tophos/kernel-params | tr -s ' ')
+    EXTRA_KPARAMS=${EXTRA_KPARAMS# }
+    EXTRA_KPARAMS=${EXTRA_KPARAMS% }
+fi
+KPARAMS="loglevel=4"
+if [ -n "$EXTRA_KPARAMS" ]; then
+    KPARAMS="loglevel=4 $EXTRA_KPARAMS"
+fi
+sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"$KPARAMS\"|" /etc/default/grub
 grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub \
-    || echo 'GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"' >>/etc/default/grub
+    || echo "GRUB_CMDLINE_LINUX_DEFAULT=\"$KPARAMS\"" >>/etc/default/grub
 grep -q '^GRUB_DISABLE_OS_PROBER=' /etc/default/grub \
     && sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' /etc/default/grub \
     || echo 'GRUB_DISABLE_OS_PROBER=false' >>/etc/default/grub
@@ -167,6 +203,24 @@ case "$TOPHOS_DESKTOP" in
         tophos_die "Bilinmeyen masaüstü seçimi: $TOPHOS_DESKTOP"
         ;;
 esac
+
+###############  Ekran ayarları  ###############
+# Kurulumda seçilen çözünürlük/ölçek hem Hyprland'a hem de imleç boyutuna
+# uygulanır. Ayar dosyası /etc/tophos/display.conf içinde saklanır; böylece
+# masaüstü değiştirilse bile yeniden uygulanabilir.
+tophos_log "Ekran ayarları uygulanıyor: $TOPHOS_RESOLUTION @ ölçek $TOPHOS_SCALE"
+install -d -m 755 /etc/tophos
+{
+    printf "TOPHOS_RESOLUTION='%s'\n" "$TOPHOS_RESOLUTION"
+    printf "TOPHOS_SCALE='%s'\n" "$TOPHOS_SCALE"
+} >/etc/tophos/display.conf
+chmod 644 /etc/tophos/display.conf
+if [ -x /usr/local/lib/tophos/apply-display ]; then
+    /usr/local/lib/tophos/apply-display "$TOPHOS_USER" \
+        || tophos_log "UYARI: Ekran ayarları yazılamadı."
+else
+    tophos_log "UYARI: apply-display bulunamadı; ekran ayarları atlandı."
+fi
 
 chown -R "$TOPHOS_USER:$TOPHOS_USER" "$USER_HOME" 2>/dev/null || true
 rm -f /etc/sudoers.d/99-tophos-temp
