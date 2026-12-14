@@ -46,7 +46,7 @@ restore_plain_config() {
     local d
     for d in hypr waybar wofi foot mako; do
         if [ -e "$BACKUP_DIR/$d" ]; then
-            rm -rf "$CONFIG_DIR/$d"
+            rm -rf "${CONFIG_DIR:?}/${d:?}"
             mv "$BACKUP_DIR/$d" "$CONFIG_DIR/$d"
         fi
     done
