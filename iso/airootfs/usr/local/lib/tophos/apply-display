@@ -41,7 +41,7 @@ case "$RES" in
     highrr|highres)    ;;
     [0-9]*x[0-9]*)
         # WxH veya WxH@Hz biçimi (Hyprland mode sözdizimi).
-        if ! printf '%s' "$RES" | grep -Eq '^[0-9]{3,5}x[0-9]{3,5}(@[0-9]+(\.[0-9]+)?)?$'; then
+        if ! grep -Eq '^[0-9]{3,5}x[0-9]{3,5}(@[0-9]+(\.[0-9]+)?)?$' <<<"$RES"; then
             echo "Geçersiz çözünürlük, otomatiğe dönülüyor: $RES" >&2
             RES="preferred"
         fi
@@ -56,7 +56,7 @@ case "$SCALE" in
     ""|auto) SCALE="auto" ;;
 esac
 if [ "$SCALE" != "auto" ]; then
-    if ! printf '%s' "$SCALE" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+    if ! grep -Eq '^[0-9]+(\.[0-9]+)?$' <<<"$SCALE"; then
         echo "Geçersiz ölçek, otomatiğe dönülüyor: $SCALE" >&2
         SCALE="auto"
     elif ! awk -v s="$SCALE" 'BEGIN { exit (s >= 0.25) ? 0 : 1 }'; then

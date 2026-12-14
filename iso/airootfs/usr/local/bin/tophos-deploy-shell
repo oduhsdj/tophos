@@ -20,6 +20,8 @@ esac
 
 getent passwd "$USER_NAME" >/dev/null || tophos_die "Kullanıcı bulunamadı: $USER_NAME"
 HOME_DIR=$(tophos_user_home "$USER_NAME")
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] \
+    || tophos_die "Kullanıcının ev dizini bulunamadı: $USER_NAME"
 
 CONFIG_DIR="$HOME_DIR/.config"
 BACKUP_DIR="$HOME_DIR/.config.tophos-backup"
@@ -28,7 +30,7 @@ SUCCESS=0
 # Caelestia/end-4 kurulumları mevcut düz yapılandırmanın üzerine yazar.
 # Başarısızlıkta kullanıcıyı çalışan bir masaüstüyle bırakmak için yedek al.
 backup_plain_config() {
-    rm -rf "$BACKUP_DIR"
+    rm -rf "${BACKUP_DIR:?}"
     install -d -o "$USER_NAME" -g "$USER_NAME" "$BACKUP_DIR"
     local d
     for d in hypr waybar wofi foot mako; do
@@ -53,7 +55,7 @@ restore_plain_config() {
 }
 
 drop_backup() {
-    rm -rf "$BACKUP_DIR"
+    rm -rf "${BACKUP_DIR:?}"
 }
 
 # Kilit dosyası cleanup() içinde silinir; burada ERKEN silinmemeli.

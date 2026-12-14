@@ -10,11 +10,12 @@ cp -a /usr/share/tophos/shells/plain/skel/. /etc/skel/
 
 # --- Canlı kullanıcı ---
 if ! id toph >/dev/null 2>&1; then
-    GROUPS=""
+    # GROUPS bash'in yerleşik dizisidir; gölgelememek için başka ad kullan.
+    USER_GROUPS=""
     for g in wheel video audio storage power network optical lp input rfkill; do
-        getent group "$g" >/dev/null && GROUPS="${GROUPS:+$GROUPS,}$g"
+        getent group "$g" >/dev/null && USER_GROUPS="${USER_GROUPS:+$USER_GROUPS,}$g"
     done
-    useradd -m -G "$GROUPS" -s /bin/bash toph
+    useradd -m -G "$USER_GROUPS" -s /bin/bash toph
 fi
 printf 'toph:toph\n' | chpasswd
 chown -R toph:toph /home/toph

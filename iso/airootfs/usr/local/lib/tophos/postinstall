@@ -76,14 +76,15 @@ printf 'KEYMAP=trq\n' >/etc/vconsole.conf
 
 ###############  Kullanıcı  ###############
 tophos_log "Kullanıcı oluşturuluyor: $TOPHOS_USER"
-GROUPS=""
+# GROUPS bash'in yerleşik dizisidir; gölgelememek için başka ad kullan.
+USER_GROUPS=""
 for g in wheel video audio storage power network optical lp input rfkill; do
     if getent group "$g" >/dev/null; then
-        GROUPS="${GROUPS:+$GROUPS,}$g"
+        USER_GROUPS="${USER_GROUPS:+$USER_GROUPS,}$g"
     fi
 done
 if ! id "$TOPHOS_USER" >/dev/null 2>&1; then
-    useradd -m -G "$GROUPS" -s /bin/bash "$TOPHOS_USER"
+    useradd -m -G "$USER_GROUPS" -s /bin/bash "$TOPHOS_USER"
 fi
 printf '%s:%s\n' "$TOPHOS_USER" "$TOPHOS_PASS" | chpasswd
 passwd -l root >/dev/null 2>&1 || true
