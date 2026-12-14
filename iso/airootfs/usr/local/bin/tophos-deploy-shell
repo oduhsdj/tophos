@@ -50,7 +50,7 @@ restore_plain_config() {
             mv "$BACKUP_DIR/$d" "$CONFIG_DIR/$d"
         fi
     done
-    rm -rf "$BACKUP_DIR"
+    rm -rf "${BACKUP_DIR:?}"
     chown -R "$USER_NAME:$USER_NAME" "$CONFIG_DIR" 2>/dev/null || true
 }
 
